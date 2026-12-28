@@ -1,3 +1,5 @@
+#![allow(clippy::missing_safety_doc)]
+
 use std::ffi::{c_char, CStr};
 
 use crate::follower::{Follower, MouseSample};
@@ -394,6 +396,12 @@ impl CatEngine {
         self.last_frame = rig;
         self.last_sparks = sparks;
         out
+    }
+}
+
+impl Default for CatEngine {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

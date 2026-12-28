@@ -17,6 +17,7 @@
 #include <QOpenGLShaderProgram>
 #include <QOpenGLVersionFunctionsFactory>
 #include <QPainter>
+#include <QQuickOpenGLUtils>
 #include <QQuickWindow>
 #include <QWheelEvent>
 #include <algorithm>
@@ -86,9 +87,9 @@ public:
     void synchronize(QQuickFramebufferObject *item) override
     {
         auto *stage = static_cast<CatStageItem *>(item);
-        bool styleChanged = false;
-        const QString json = stage->takePendingStyleJson(styleChanged);
-        if (styleChanged && !json.isEmpty() && m_engine) {
+        const QString json = stage->currentStyleJson();
+        if (json != m_appliedStyleJson && !json.isEmpty() && m_engine) {
+            m_appliedStyleJson = json;
             const QByteArray utf8 = json.toUtf8();
             cat_engine_set_style_json(m_engine, utf8.constData());
             const QJsonDocument doc = QJsonDocument::fromJson(utf8);
@@ -156,6 +157,7 @@ public:
         glClear(GL_COLOR_BUFFER_BIT);
 
         if (!m_glInit || !m_hasFrame || !m_engine) {
+            QQuickOpenGLUtils::resetOpenGLState();
             return;
         }
 
@@ -265,6 +267,7 @@ public:
         }
 
         glDisable(GL_BLEND);
+        QQuickOpenGLUtils::resetOpenGLState();
     }
 
 private:
@@ -381,6 +384,7 @@ private:
     CatStickerTransform m_sticker{};
     bool m_hasFrame = false;
 
+    QString m_appliedStyleJson;
     QString m_says = QStringLiteral("MEOW!");
     QString m_emoji = QStringLiteral("🐸");
     QString m_imageFile;
@@ -440,7 +444,6 @@ void CatStageItem::setStyleJson(const QString &json)
 {
     if (m_styleJson == json) return;
     m_styleJson = json;
-    m_styleDirty = true;
     Q_EMIT styleJsonChanged();
     update();
 }
@@ -481,13 +484,6 @@ void CatStageItem::playAct(int actId)
 {
     m_pendingAct = actId;
     update();
-}
-
-QString CatStageItem::takePendingStyleJson(bool &changed)
-{
-    changed = m_styleDirty;
-    m_styleDirty = false;
-    return m_styleJson;
 }
 
 int CatStageItem::takePendingAct()

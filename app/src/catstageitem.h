@@ -3,6 +3,7 @@
 #include <QQuickFramebufferObject>
 #include <QString>
 #include <QTimer>
+#include <atomic>
 
 class CatStageItem : public QQuickFramebufferObject
 {
@@ -37,15 +38,15 @@ public:
     Q_INVOKABLE void playAct(int actId);
 
     // Consumed by Renderer::synchronize on the render thread
-    QString takePendingStyleJson(bool &changed);
+    QString currentStyleJson() const { return m_styleJson; }
     QString takeSaysText() const { return m_saysText; }
     uint takeToyId() const { return m_toyId; }
     bool takeRedLook() const { return m_redLook; }
     bool takeDarkMode() const { return m_darkMode; }
     int takePendingAct();
     float takePendingTurnDelta();
-    int lastAnimalId() const { return m_lastAnimalId; }
-    void setLastAnimalId(int id) { m_lastAnimalId = id; }
+    int lastAnimalId() const { return m_lastAnimalId.load(); }
+    void setLastAnimalId(int id) { m_lastAnimalId.store(id); }
 
 Q_SIGNALS:
     void styleJsonChanged();
@@ -67,14 +68,13 @@ private:
 
     QTimer m_timer;
     QString m_styleJson;
-    bool m_styleDirty = false;
     QString m_saysText = QStringLiteral("MEOW!");
     uint m_toyId = 2;
     bool m_redLook = true;
     bool m_darkMode = true;
     int m_pendingAct = -1;
     float m_pendingTurnDelta = 0.0f;
-    int m_lastAnimalId = 0;
+    std::atomic<int> m_lastAnimalId{0};
 
     bool m_dragging = false;
     bool m_dragMoved = false;

@@ -121,6 +121,12 @@ private:
     bool hasPendingAppLaunch(qint64 nowNs);
     void trackWindow(EffectWindow *w);
     void untrackWindow(EffectWindow *w);
+    void onWindowStartUserMovedResized(EffectWindow *w);
+    void onWindowStepUserMovedResized(EffectWindow *w, const RectF &geometry);
+    void onWindowFinishUserMovedResized(EffectWindow *w);
+    void onWindowMaximizedStateChanged(EffectWindow *w, bool horizontal, bool vertical);
+    void onWindowMinimizedChanged(EffectWindow *w);
+    void onWindowFullScreenChanged(EffectWindow *w);
     void wakeAnimator();
     void scheduleRepaint();
     void syncStyleMetaFromJson(const QString &json);

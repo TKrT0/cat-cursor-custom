@@ -55,8 +55,14 @@ ColumnLayout {
         from: root.from
         to: root.to
         stepSize: root.stepSize
-        value: root.value
         onMoved: root.movedValue(value)
+
+        Binding {
+            target: slider
+            property: "value"
+            value: root.value
+            when: !slider.pressed
+        }
 
         background: Rectangle {
             x: slider.leftPadding

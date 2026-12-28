@@ -211,6 +211,7 @@ impl Pose {
     };
 
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     fn spring_f(x: &mut f32, u: &mut f32, g: f32, s: f32, c: f32, rate: f32, steps: usize, h: f32) {
         let w = rate * s;
         let ww_h = w * w * h;
@@ -222,6 +223,7 @@ impl Pose {
     }
 
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     fn spring_v3(
         x: &mut V3,
         u: &mut V3,

@@ -22,8 +22,8 @@ ApplicationWindow {
     property string searchQuery: ""
 
     // Reactive localization helper (re-evaluates whenever langRevision changes)
-    function T(key, fallback) {
-        var _rev = studio.langRevision
+    function t(key, fallback) {
+        const _rev = studio.langRevision
         return studio.trText(key, fallback)
     }
 
@@ -60,11 +60,11 @@ ApplicationWindow {
     }
 
     readonly property var filteredStyles: {
-        var list = studio.styleList
-        var q = root.searchQuery.trim().toLowerCase()
-        var out = []
-        for (var i = 0; i < list.length; ++i) {
-            var it = list[i]
+        const list = studio.styleList
+        const q = root.searchQuery.trim().toLowerCase()
+        const out = []
+        for (let i = 0; i < list.length; ++i) {
+            const it = list[i]
             if (root.galleryFilter === 1 && it.isHero) continue
             if (root.galleryFilter === 2 && !it.isHero) continue
             if (q.length > 0 && it.name.toLowerCase().indexOf(q) === -1 && it.id.toLowerCase().indexOf(q) === -1) continue
@@ -74,54 +74,54 @@ ApplicationWindow {
     }
 
     readonly property var animalOptions: [
-        { label: T("animal.cat", "Cat"), value: "cat" },
-        { label: T("animal.fox", "Fox"), value: "fox" },
-        { label: T("animal.bunny", "Bunny"), value: "bunny" },
-        { label: T("animal.bear", "Bear"), value: "bear" },
-        { label: T("animal.dog", "Dog"), value: "dog" },
-        { label: T("animal.picture", "Picture / emoji"), value: "picture" }
+        { label: t("animal.cat", "Cat"), value: "cat" },
+        { label: t("animal.fox", "Fox"), value: "fox" },
+        { label: t("animal.bunny", "Bunny"), value: "bunny" },
+        { label: t("animal.bear", "Bear"), value: "bear" },
+        { label: t("animal.dog", "Dog"), value: "dog" },
+        { label: t("animal.picture", "Picture / emoji"), value: "picture" }
     ]
 
     readonly property var patternOptions: [
-        { label: T("pattern.solid", "Solid"), value: 0 },
-        { label: T("pattern.tabby", "Tabby stripes"), value: 1 },
-        { label: T("pattern.tuxedo", "Tuxedo"), value: 2 },
-        { label: T("pattern.patches", "Patches"), value: 3 },
-        { label: T("pattern.points", "Dark points"), value: 4 },
-        { label: T("pattern.spots", "Spots"), value: 5 },
-        { label: T("pattern.suit", "Hero suit and mask"), value: 6 },
-        { label: T("pattern.hood", "Hero suit and hood"), value: 7 }
+        { label: t("pattern.solid", "Solid"), value: 0 },
+        { label: t("pattern.tabby", "Tabby stripes"), value: 1 },
+        { label: t("pattern.tuxedo", "Tuxedo"), value: 2 },
+        { label: t("pattern.patches", "Patches"), value: 3 },
+        { label: t("pattern.points", "Dark points"), value: 4 },
+        { label: t("pattern.spots", "Spots"), value: 5 },
+        { label: t("pattern.suit", "Hero suit and mask"), value: 6 },
+        { label: t("pattern.hood", "Hero suit and hood"), value: 7 }
     ]
 
     readonly property var accessoryOptions: [
-        { label: T("wear.none", "None"), value: "none" },
-        { label: T("wear.collar", "Collar and bell"), value: "collar" },
-        { label: T("wear.bow", "Bow"), value: "bow" },
-        { label: T("wear.santa", "Santa hat"), value: "santa" },
-        { label: T("wear.cape", "Cape"), value: "cape" }
+        { label: t("wear.none", "None"), value: "none" },
+        { label: t("wear.collar", "Collar and bell"), value: "collar" },
+        { label: t("wear.bow", "Bow"), value: "bow" },
+        { label: t("wear.santa", "Santa hat"), value: "santa" },
+        { label: t("wear.cape", "Cape"), value: "cape" }
     ]
 
     readonly property var powerOptions: [
-        { label: T("power.none", "None"), value: "none" },
-        { label: T("power.lightning", "Lightning"), value: "lightning" },
-        { label: T("power.fire", "Fire"), value: "fire" },
-        { label: T("power.ice", "Ice"), value: "ice" },
-        { label: T("power.quake", "Earthquake"), value: "quake" },
-        { label: T("power.shadow", "Shadow"), value: "shadow" },
-        { label: T("power.stars", "Stardust"), value: "stars" }
+        { label: t("power.none", "None"), value: "none" },
+        { label: t("power.lightning", "Lightning"), value: "lightning" },
+        { label: t("power.fire", "Fire"), value: "fire" },
+        { label: t("power.ice", "Ice"), value: "ice" },
+        { label: t("power.quake", "Earthquake"), value: "quake" },
+        { label: t("power.shadow", "Shadow"), value: "shadow" },
+        { label: t("power.stars", "Stardust"), value: "stars" }
     ]
 
     readonly property var toyOptions: [
-        { label: T("toy.none", "Nothing"), value: 0 },
-        { label: T("toy.any", "Surprise me"), value: 1 },
-        { label: T("toy.yarn", "Yarn ball"), value: 2 },
-        { label: T("toy.mouse", "Wind-up mouse"), value: 3 },
-        { label: T("toy.feather", "Feather"), value: 4 },
-        { label: T("toy.fish", "Plush fish"), value: 5 }
+        { label: t("toy.none", "Nothing"), value: 0 },
+        { label: t("toy.any", "Surprise me"), value: 1 },
+        { label: t("toy.yarn", "Yarn ball"), value: 2 },
+        { label: t("toy.mouse", "Wind-up mouse"), value: 3 },
+        { label: t("toy.feather", "Feather"), value: 4 },
+        { label: t("toy.fish", "Plush fish"), value: 5 }
     ]
 
     function findIndexByValue(arr, val) {
-        for (var i = 0; i < arr.length; ++i) {
+        for (let i = 0; i < arr.length; ++i) {
             if (arr[i].value === val) return i
         }
         return 0
@@ -233,7 +233,7 @@ ApplicationWindow {
                                 text: {
                                     if (!studio.kwinLoaded) return "KWin offline"
                                     if (studio.kwinOutdated) return "Reload needed"
-                                    return studio.enabled ? T("state.on", "On") : T("state.off", "Off")
+                                    return studio.enabled ? t("state.on", "On") : t("state.off", "Off")
                                 }
                                 color: theme.textPrimary
                                 font.pixelSize: 11
@@ -260,7 +260,7 @@ ApplicationWindow {
                             spacing: 6
                             SvgIcon { name: "yarn"; size: 14; color: theme.accent }
                             Text {
-                                text: T("menu.yarnThrow", "Throw a ball of yarn")
+                                text: t("menu.yarnThrow", "Throw a ball of yarn")
                                 color: theme.textPrimary
                                 font.pixelSize: 12
                                 font.weight: Font.Medium
@@ -298,7 +298,7 @@ ApplicationWindow {
                             onClicked: studio.redLook = !studio.redLook
                         }
                         ToolTip.visible: lookMa.containsMouse
-                        ToolTip.text: T("look.title", "Accent colour")
+                        ToolTip.text: t("look.title", "Accent colour")
                     }
 
                     // Dark / Light Studio theme toggle
@@ -324,9 +324,9 @@ ApplicationWindow {
                         textSecondary: theme.textSecondary
                         model: studio.languageOptions
                         textRole: "name"
-                        currentIndex: {
-                            var opts = studio.languageOptions
-                            for (var i = 0; i < opts.length; ++i) {
+                        boundIndex: {
+                            const opts = studio.languageOptions
+                            for (let i = 0; i < opts.length; ++i) {
                                 if (opts[i].id === studio.language) return i
                             }
                             return 0
@@ -433,7 +433,7 @@ ApplicationWindow {
                                     Text {
                                         anchors.fill: parent
                                         verticalAlignment: Text.AlignVCenter
-                                        text: T("gallery.title", "Styles") + "…"
+                                        text: t("gallery.title", "Styles") + "…"
                                         color: theme.textMuted
                                         font.pixelSize: 13
                                         visible: searchInput.text.length === 0
@@ -591,7 +591,7 @@ ApplicationWindow {
                                     spacing: 5
                                     SvgIcon { name: "dice"; size: 13; color: theme.accent }
                                     Text {
-                                        text: T("gallery.surprise", "Surprise me")
+                                        text: t("gallery.surprise", "Surprise me")
                                         color: theme.textPrimary
                                         font.pixelSize: 12
                                         font.weight: Font.Medium
@@ -622,7 +622,7 @@ ApplicationWindow {
                                     onClicked: studio.duplicateCurrent()
                                 }
                                 ToolTip.visible: dupMa.containsMouse
-                                ToolTip.text: T("gallery.copy", "Copy this style")
+                                ToolTip.text: t("gallery.copy", "Copy this style")
                             }
 
                             Rectangle {
@@ -648,7 +648,7 @@ ApplicationWindow {
                                     onClicked: studio.deleteCurrent()
                                 }
                                 ToolTip.visible: delMa.containsMouse && !studio.isCurrentBuiltin
-                                ToolTip.text: T("gallery.delete", "Delete")
+                                ToolTip.text: t("gallery.delete", "Delete")
                             }
                         }
 
@@ -688,7 +688,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     spacing: 1
                                     Text {
-                                        text: studio.enabled ? T("menu.off", "Turn off") : T("menu.on", "Turn on")
+                                        text: studio.enabled ? t("menu.off", "Turn off") : t("menu.on", "Turn on")
                                         color: studio.enabled ? "#FFFFFF" : theme.textPrimary
                                         font.pixelSize: 14
                                         font.weight: Font.Bold
@@ -771,7 +771,7 @@ ApplicationWindow {
                             }
                             Text {
                                 text: studio.isCurrentBuiltin
-                                      ? T("edit.copyNote", "Change anything to start your own copy.")
+                                      ? t("edit.copyNote", "Change anything to start your own copy.")
                                       : "Custom style"
                                 color: theme.textMuted
                                 font.pixelSize: 11
@@ -793,7 +793,7 @@ ApplicationWindow {
                             Text {
                                 id: hintTxt
                                 anchors.centerIn: parent
-                                text: T("stage.turn", "Drag to turn") + " · Click · Scroll"
+                                text: t("stage.turn", "Drag to turn") + " · Click · Scroll"
                                 color: theme.textSecondary
                                 font.pixelSize: 11
                             }
@@ -808,14 +808,14 @@ ApplicationWindow {
 
                             Repeater {
                                 model: [
-                                    { label: T("move.walk", "Walk"), id: 1, sfx: false },
-                                    { label: T("move.run", "Run"), id: 2, sfx: false },
-                                    { label: T("move.sit", "Sit"), id: 3, sfx: false },
-                                    { label: T("move.sleep", "Sleep"), id: 5, sfx: false },
-                                    { label: T("move.purr", "Purr"), id: 12, sfx: true },
-                                    { label: T("move.fall", "Fall"), id: 11, sfx: true },
-                                    { label: T("move.meow", "Talk"), id: 14, sfx: true },
-                                    { label: T("move.play", "Play"), id: 16, sfx: false }
+                                    { label: t("move.walk", "Walk"), id: 1, sfx: false },
+                                    { label: t("move.run", "Run"), id: 2, sfx: false },
+                                    { label: t("move.sit", "Sit"), id: 3, sfx: false },
+                                    { label: t("move.sleep", "Sleep"), id: 5, sfx: false },
+                                    { label: t("move.purr", "Purr"), id: 12, sfx: true },
+                                    { label: t("move.fall", "Fall"), id: 11, sfx: true },
+                                    { label: t("move.meow", "Talk"), id: 14, sfx: true },
+                                    { label: t("move.play", "Play"), id: 16, sfx: false }
                                 ]
                                 delegate: Rectangle {
                                     height: 26
@@ -842,8 +842,8 @@ ApplicationWindow {
                                         onClicked: {
                                             stage.playAct(modelData.id)
                                             if (modelData.sfx) {
-                                                var a = studio.currentStyleMap.animal || "cat"
-                                                var aid = a === "fox" ? 1 : a === "bunny" ? 2 : a === "bear" ? 3 : a === "dog" ? 4 : a === "picture" ? 5 : 0
+                                                const a = studio.currentStyleMap.animal || "cat"
+                                                const aid = a === "fox" ? 1 : a === "bunny" ? 2 : a === "bear" ? 3 : a === "dog" ? 4 : a === "picture" ? 5 : 0
                                                 studio.playStageSound(modelData.id, aid)
                                             }
                                         }
@@ -869,9 +869,9 @@ ApplicationWindow {
 
                             Repeater {
                                 model: [
-                                    { label: T("tab.style", "Style"), icon: "palette", idx: 0 },
-                                    { label: T("edit.shape", "Shape") + " & " + T("edit.power", "Power"), icon: "sliders", idx: 1 },
-                                    { label: T("tab.cursor", "Cursor") + " & " + T("cursor.sounds", "Sounds"), icon: "cursor", idx: 2 }
+                                    { label: t("tab.style", "Style"), icon: "palette", idx: 0 },
+                                    { label: t("edit.shape", "Shape") + " & " + t("edit.power", "Power"), icon: "sliders", idx: 1 },
+                                    { label: t("tab.cursor", "Cursor") + " & " + t("cursor.sounds", "Sounds"), icon: "cursor", idx: 2 }
                                 ]
                                 delegate: Rectangle {
                                     Layout.fillWidth: true
@@ -920,12 +920,13 @@ ApplicationWindow {
                         // TAB 0: APPEARANCE & COLORS
                         // =====================================================
                         ScrollView {
+                            id: tab0Scroll
                             clip: true
                             contentWidth: availableWidth
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                             ColumnLayout {
-                                width: parent.width
+                                width: tab0Scroll.availableWidth
                                 spacing: 12
 
                                 // Identity & Species card
@@ -949,7 +950,7 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 5
-                                            Text { text: T("edit.name", "Name"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
+                                            Text { text: t("edit.name", "Name"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
                                             Rectangle {
                                                 Layout.fillWidth: true
                                                 Layout.preferredHeight: 34
@@ -966,11 +967,16 @@ ApplicationWindow {
                                                     color: theme.textPrimary
                                                     font.pixelSize: 13
                                                     selectByMouse: true
-                                                    text: studio.currentStyleMap.name || ""
                                                     onEditingFinished: {
                                                         if (text.trim().length > 0 && text.trim() !== studio.currentStyleMap.name) {
                                                             studio.setStyleField("name", text.trim())
                                                         }
+                                                    }
+                                                    Binding {
+                                                        target: nameField
+                                                        property: "text"
+                                                        value: studio.currentStyleMap.name || ""
+                                                        when: !nameField.activeFocus
                                                     }
                                                 }
                                             }
@@ -980,7 +986,7 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 5
-                                            Text { text: T("edit.character", "Character"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
+                                            Text { text: t("edit.character", "Character"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
                                             StudioCombo {
                                                 Layout.fillWidth: true
                                                 bgColor: theme.bgCardSubtle
@@ -992,7 +998,7 @@ ApplicationWindow {
                                                 textSecondary: theme.textSecondary
                                                 model: root.animalOptions
                                                 textRole: "label"
-                                                currentIndex: root.findIndexByValue(root.animalOptions, studio.currentStyleMap.animal || "cat")
+                                                boundIndex: root.findIndexByValue(root.animalOptions, studio.currentStyleMap.animal || "cat")
                                                 onActivated: function(idx) {
                                                     studio.setStyleField("animal", root.animalOptions[idx].value)
                                                 }
@@ -1003,7 +1009,7 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 5
-                                            Text { text: T("edit.pattern", "Pattern"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
+                                            Text { text: t("edit.pattern", "Pattern"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
                                             StudioCombo {
                                                 Layout.fillWidth: true
                                                 bgColor: theme.bgCardSubtle
@@ -1015,7 +1021,7 @@ ApplicationWindow {
                                                 textSecondary: theme.textSecondary
                                                 model: root.patternOptions
                                                 textRole: "label"
-                                                currentIndex: root.findIndexByValue(root.patternOptions, studio.currentStyleMap.pattern || 0)
+                                                boundIndex: root.findIndexByValue(root.patternOptions, studio.currentStyleMap.pattern || 0)
                                                 onActivated: function(idx) {
                                                     studio.setStyleField("pattern", root.patternOptions[idx].value)
                                                 }
@@ -1026,7 +1032,7 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 5
-                                            Text { text: T("edit.says", "Says"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
+                                            Text { text: t("edit.says", "Says"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
                                             Rectangle {
                                                 Layout.fillWidth: true
                                                 Layout.preferredHeight: 34
@@ -1043,8 +1049,13 @@ ApplicationWindow {
                                                     color: theme.textPrimary
                                                     font.pixelSize: 13
                                                     selectByMouse: true
-                                                    text: studio.currentStyleMap.word || "MEOW!"
                                                     onEditingFinished: studio.setStyleField("word", text)
+                                                    Binding {
+                                                        target: wordField
+                                                        property: "text"
+                                                        value: studio.currentStyleMap.word || "MEOW!"
+                                                        when: !wordField.activeFocus
+                                                    }
                                                 }
                                             }
                                         }
@@ -1054,7 +1065,7 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             spacing: 10
                                             Text {
-                                                text: T("edit.nose", "Nose")
+                                                text: t("edit.nose", "Nose")
                                                 color: theme.textPrimary
                                                 font.pixelSize: 13
                                                 font.weight: Font.Medium
@@ -1086,9 +1097,14 @@ ApplicationWindow {
                                                     color: theme.textPrimary
                                                     font.pixelSize: 16
                                                     maximumLength: 8
-                                                    text: studio.currentStyleMap.emoji || "🐸"
                                                     onTextEdited: {
                                                         if (text.length > 0) studio.setStyleField("emoji", text)
+                                                    }
+                                                    Binding {
+                                                        target: emojiField
+                                                        property: "text"
+                                                        value: studio.currentStyleMap.emoji || "🐸"
+                                                        when: !emojiField.activeFocus
                                                     }
                                                 }
                                             }
@@ -1104,7 +1120,7 @@ ApplicationWindow {
                                                     spacing: 6
                                                     SvgIcon { name: "image"; size: 13; color: theme.textSecondary }
                                                     Text {
-                                                        text: T("edit.ownPicture", "Use my own picture…")
+                                                        text: t("edit.ownPicture", "Use my own picture…")
                                                         color: theme.textPrimary
                                                         font.pixelSize: 12
                                                         font.weight: Font.Medium
@@ -1156,7 +1172,7 @@ ApplicationWindow {
                                         spacing: 10
 
                                         Text {
-                                            text: T("edit.coat", "Coat") + " & " + T("edit.face", "Face")
+                                            text: t("edit.coat", "Coat") + " & " + t("edit.face", "Face")
                                             color: theme.textSecondary
                                             font.pixelSize: 12
                                             font.weight: Font.DemiBold
@@ -1170,14 +1186,14 @@ ApplicationWindow {
 
                                             Repeater {
                                                 model: [
-                                                    { label: T("edit.mainColour", "Main colour"), key: "fur" },
-                                                    { label: T("edit.secondColour", "Second colour"), key: "fur2" },
-                                                    { label: T("edit.eyes", "Eyes"), key: "eye" },
-                                                    { label: T("edit.pupils", "Pupils"), key: "pupil" },
-                                                    { label: T("edit.edgeColour", "Edge colour"), key: "outline" },
-                                                    { label: T("edit.insideEars", "Inside of ears"), key: "inner" },
-                                                    { label: T("edit.powerColour", "Power colour"), key: "accent" },
-                                                    { label: T("edit.itsColour", "Accessory"), key: "accessoryColor" }
+                                                    { label: t("edit.mainColour", "Main colour"), key: "fur" },
+                                                    { label: t("edit.secondColour", "Second colour"), key: "fur2" },
+                                                    { label: t("edit.eyes", "Eyes"), key: "eye" },
+                                                    { label: t("edit.pupils", "Pupils"), key: "pupil" },
+                                                    { label: t("edit.edgeColour", "Edge colour"), key: "outline" },
+                                                    { label: t("edit.insideEars", "Inside of ears"), key: "inner" },
+                                                    { label: t("edit.powerColour", "Power colour"), key: "accent" },
+                                                    { label: t("edit.itsColour", "Accessory"), key: "accessoryColor" }
                                                 ]
                                                 delegate: ColorSwatch {
                                                     Layout.fillWidth: true
@@ -1204,12 +1220,13 @@ ApplicationWindow {
                         // TAB 1: PROPORTIONS & HERO POWERS
                         // =====================================================
                         ScrollView {
+                            id: tab1Scroll
                             clip: true
                             contentWidth: availableWidth
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                             ColumnLayout {
-                                width: parent.width
+                                width: tab1Scroll.availableWidth
                                 spacing: 12
 
                                 // Proportions Sliders Card
@@ -1230,49 +1247,49 @@ ApplicationWindow {
                                         rowSpacing: 12
 
                                         StudioSlider {
-                                            label: T("edit.body", "Body")
+                                            label: t("edit.body", "Body")
                                             from: 75; to: 135; value: Math.round((studio.currentStyleMap.chub || 1.0) * 100)
                                             accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                             onMovedValue: function(v) { studio.setStyleField("chub", v / 100.0) }
                                         }
                                         StudioSlider {
-                                            label: T("edit.head", "Head")
+                                            label: t("edit.head", "Head")
                                             from: 80; to: 130; value: Math.round((studio.currentStyleMap.head || 1.0) * 100)
                                             accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                             onMovedValue: function(v) { studio.setStyleField("head", v / 100.0) }
                                         }
                                         StudioSlider {
-                                            label: T("edit.ears", "Ears")
+                                            label: t("edit.ears", "Ears")
                                             from: 60; to: 145; value: Math.round((studio.currentStyleMap.ears || 1.0) * 100)
                                             accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                             onMovedValue: function(v) { studio.setStyleField("ears", v / 100.0) }
                                         }
                                         StudioSlider {
-                                            label: T("edit.tail", "Tail")
+                                            label: t("edit.tail", "Tail")
                                             from: 50; to: 140; value: Math.round((studio.currentStyleMap.tail || 1.0) * 100)
                                             accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                             onMovedValue: function(v) { studio.setStyleField("tail", v / 100.0) }
                                         }
                                         StudioSlider {
-                                            label: T("edit.fluff", "Tail fluff")
+                                            label: t("edit.fluff", "Tail fluff")
                                             from: 80; to: 280; value: Math.round((studio.currentStyleMap.fluff || 1.0) * 100)
                                             accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                             onMovedValue: function(v) { studio.setStyleField("fluff", v / 100.0) }
                                         }
                                         StudioSlider {
-                                            label: T("edit.eyeSize", "Eye size")
+                                            label: t("edit.eyeSize", "Eye size")
                                             from: 65; to: 135; value: Math.round((studio.currentStyleMap.eyeSize || 1.0) * 100)
                                             accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                             onMovedValue: function(v) { studio.setStyleField("eyeSize", v / 100.0) }
                                         }
                                         StudioSlider {
-                                            label: T("edit.pupilSize", "Pupil size")
+                                            label: t("edit.pupilSize", "Pupil size")
                                             from: 40; to: 95; value: Math.round((studio.currentStyleMap.pupilSize || 0.68) * 100)
                                             accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                             onMovedValue: function(v) { studio.setStyleField("pupilSize", v / 100.0) }
                                         }
                                         StudioSlider {
-                                            label: T("edit.edgeWidth", "Edge width")
+                                            label: t("edit.edgeWidth", "Edge width")
                                             from: 0; to: 180; value: Math.round((studio.currentStyleMap.outlineWidth !== undefined ? studio.currentStyleMap.outlineWidth : 1.0) * 100)
                                             accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                             onMovedValue: function(v) { studio.setStyleField("outlineWidth", v / 100.0) }
@@ -1300,7 +1317,7 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 5
-                                            Text { text: T("edit.wearing", "Wearing"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
+                                            Text { text: t("edit.wearing", "Wearing"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
                                             StudioCombo {
                                                 Layout.fillWidth: true
                                                 bgColor: theme.bgCardSubtle
@@ -1312,7 +1329,7 @@ ApplicationWindow {
                                                 textSecondary: theme.textSecondary
                                                 model: root.accessoryOptions
                                                 textRole: "label"
-                                                currentIndex: root.findIndexByValue(root.accessoryOptions, studio.currentStyleMap.accessory || "none")
+                                                boundIndex: root.findIndexByValue(root.accessoryOptions, studio.currentStyleMap.accessory || "none")
                                                 onActivated: function(idx) {
                                                     studio.setStyleField("accessory", root.accessoryOptions[idx].value)
                                                 }
@@ -1322,7 +1339,7 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 5
-                                            Text { text: T("edit.power", "Power"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
+                                            Text { text: t("edit.power", "Power"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
                                             StudioCombo {
                                                 Layout.fillWidth: true
                                                 bgColor: theme.bgCardSubtle
@@ -1334,7 +1351,7 @@ ApplicationWindow {
                                                 textSecondary: theme.textSecondary
                                                 model: root.powerOptions
                                                 textRole: "label"
-                                                currentIndex: root.findIndexByValue(root.powerOptions, studio.currentStyleMap.hero || "none")
+                                                boundIndex: root.findIndexByValue(root.powerOptions, studio.currentStyleMap.hero || "none")
                                                 onActivated: function(idx) {
                                                     studio.setStyleField("hero", root.powerOptions[idx].value)
                                                 }
@@ -1351,12 +1368,13 @@ ApplicationWindow {
                         // TAB 2: CURSOR, MOUSE BEHAVIOR, WINDOWS & AUDIO
                         // =====================================================
                         ScrollView {
+                            id: tab2Scroll
                             clip: true
                             contentWidth: availableWidth
                             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                             ColumnLayout {
-                                width: parent.width
+                                width: tab2Scroll.availableWidth
                                 spacing: 12
 
                                 // Size, Opacity & Pointer Visibility Mode Card
@@ -1378,13 +1396,13 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             spacing: 16
                                             StudioSlider {
-                                                label: T("cursor.size", "Size")
+                                                label: t("cursor.size", "Size")
                                                 from: 30; to: 180; value: studio.cursorSize
                                                 accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                                 onMovedValue: function(v) { studio.cursorSize = v }
                                             }
                                             StudioSlider {
-                                                label: T("cursor.opacity", "Opacity")
+                                                label: t("cursor.opacity", "Opacity")
                                                 from: 20; to: 100; value: Math.round(studio.cursorOpacity * 100)
                                                 accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                                 onMovedValue: function(v) { studio.cursorOpacity = v / 100.0 }
@@ -1392,7 +1410,7 @@ ApplicationWindow {
                                         }
 
                                         Text {
-                                            text: T("cursor.hideArrow", "System pointer visibility")
+                                            text: t("cursor.hideArrow", "System pointer visibility")
                                             color: theme.textSecondary
                                             font.pixelSize: 12
                                             font.weight: Font.Medium
@@ -1458,17 +1476,17 @@ ApplicationWindow {
 
                                             RowLayout {
                                                 Layout.fillWidth: true
-                                                Text { text: T("cursor.dot", "Show a dot where you click"); color: theme.textPrimary; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
+                                                Text { text: t("cursor.dot", "Show a dot where you click"); color: theme.textPrimary; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
                                                 StudioSwitch { checked: studio.showDot; accentColor: theme.accent; trackOffColor: theme.borderStrong; onToggled: function(v) { studio.showDot = v } }
                                             }
                                             RowLayout {
                                                 Layout.fillWidth: true
-                                                Text { text: T("cursor.typing", "Step aside while I type"); color: theme.textPrimary; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
+                                                Text { text: t("cursor.typing", "Step aside while I type"); color: theme.textPrimary; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
                                                 StudioSwitch { checked: studio.hideTyping; accentColor: theme.accent; trackOffColor: theme.borderStrong; onToggled: function(v) { studio.hideTyping = v } }
                                             }
                                             RowLayout {
                                                 Layout.fillWidth: true
-                                                Text { text: T("cursor.naps", "Nap when I'm away"); color: theme.textPrimary; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
+                                                Text { text: t("cursor.naps", "Nap when I'm away"); color: theme.textPrimary; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
                                                 StudioSwitch { checked: studio.allowSleep; accentColor: theme.accent; trackOffColor: theme.borderStrong; onToggled: function(v) { studio.allowSleep = v } }
                                             }
                                             RowLayout {
@@ -1502,7 +1520,7 @@ ApplicationWindow {
                                             ColumnLayout {
                                                 Layout.fillWidth: true
                                                 spacing: 5
-                                                Text { text: T("toy.title", "When you are away, it plays with"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
+                                                Text { text: t("toy.title", "When you are away, it plays with"); color: theme.textSecondary; font.pixelSize: 12; font.weight: Font.Medium }
                                                 StudioCombo {
                                                     Layout.fillWidth: true
                                                     bgColor: theme.bgCardSubtle
@@ -1514,7 +1532,7 @@ ApplicationWindow {
                                                     textSecondary: theme.textSecondary
                                                     model: root.toyOptions
                                                     textRole: "label"
-                                                    currentIndex: root.findIndexByValue(root.toyOptions, studio.toyId)
+                                                    boundIndex: root.findIndexByValue(root.toyOptions, studio.toyId)
                                                     onActivated: function(idx) {
                                                         studio.toyId = root.toyOptions[idx].value
                                                     }
@@ -1527,14 +1545,14 @@ ApplicationWindow {
                                                 RowLayout {
                                                     Layout.fillWidth: true
                                                     SvgIcon { name: "volume"; size: 14; color: theme.accent }
-                                                    Text { text: T("cursor.sounds", "Sound effects"); color: theme.textPrimary; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
+                                                    Text { text: t("cursor.sounds", "Sound effects"); color: theme.textPrimary; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true }
                                                     StudioSwitch { checked: studio.soundsEnabled; accentColor: theme.accent; trackOffColor: theme.borderStrong; onToggled: function(v) { studio.soundsEnabled = v } }
                                                 }
                                                 RowLayout {
                                                     Layout.fillWidth: true
                                                     spacing: 8
                                                     StudioSlider {
-                                                        label: T("cursor.volume", "Volume")
+                                                        label: t("cursor.volume", "Volume")
                                                         from: 0; to: 100; value: Math.round(studio.soundVolume * 100)
                                                         accentColor: theme.accent; trackColor: theme.border; textPrimary: theme.textPrimary; textSecondary: theme.textSecondary; badgeBg: theme.bgCardSubtle
                                                         onMovedValue: function(v) { studio.soundVolume = v / 100.0 }

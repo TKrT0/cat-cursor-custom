@@ -83,6 +83,7 @@ pub fn project_ground(x: f32, y: f32) -> V2 {
     V2::new(x, y * CAM_S)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_rig(
     pose: &Pose,
     s: &Style,

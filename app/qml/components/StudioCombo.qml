@@ -10,6 +10,14 @@ ComboBox {
     property color accentColor: "#E85D75"
     property color textPrimary: "#F2F4F8"
     property color textSecondary: "#9AA4B2"
+    property int boundIndex: 0
+
+    Binding {
+        target: root
+        property: "currentIndex"
+        value: root.boundIndex
+        when: !root.popup.visible
+    }
 
     implicitHeight: 34
     font.pixelSize: 13

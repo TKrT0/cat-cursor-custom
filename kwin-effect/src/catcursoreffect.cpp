@@ -179,6 +179,10 @@ void CatInputSpy::tabletToolButtonEvent(TabletToolButtonEvent *event)
 
 CatCursorEffect::CatCursorEffect()
 {
+    m_sparkVerts.reserve(256 * 6);
+    m_clock.start();
+    m_lastStepNs = m_clock.nsecsElapsed();
+
     m_engine = cat_engine_new();
     m_config = CatConfig{
         .size_percent = 72.0,
@@ -260,10 +264,6 @@ CatCursorEffect::CatCursorEffect()
         input()->installInputEventSpy(m_inputSpy.get());
     }
 
-    m_sparkVerts.reserve(256 * 6);
-    m_clock.start();
-    m_lastStepNs = m_clock.nsecsElapsed();
-
     m_repaintTimer.setSingleShot(false);
     m_repaintTimer.setInterval(16);
     connect(&m_repaintTimer, &QTimer::timeout, this, &CatCursorEffect::scheduleRepaint);
@@ -333,63 +333,82 @@ void CatCursorEffect::trackWindow(EffectWindow *w)
         return;
     }
 
-    connect(w, &EffectWindow::windowStartUserMovedResized, this, [this](EffectWindow *win) {
-        if (!win) return;
-        m_activeMoveResizeWin = win;
-        m_userMovingWindow = win->isUserMove();
-        m_userResizingWindow = win->isUserResize();
-        m_dbgWinEvents++;
-        updateCursorVisibility();
-        wakeAnimator();
-    }, Qt::UniqueConnection);
+    connect(w, &EffectWindow::windowStartUserMovedResized,
+            this, &CatCursorEffect::onWindowStartUserMovedResized, Qt::UniqueConnection);
+    connect(w, &EffectWindow::windowStepUserMovedResized,
+            this, &CatCursorEffect::onWindowStepUserMovedResized, Qt::UniqueConnection);
+    connect(w, &EffectWindow::windowFinishUserMovedResized,
+            this, &CatCursorEffect::onWindowFinishUserMovedResized, Qt::UniqueConnection);
+    connect(w, &EffectWindow::windowMaximizedStateChanged,
+            this, &CatCursorEffect::onWindowMaximizedStateChanged, Qt::UniqueConnection);
+    connect(w, &EffectWindow::minimizedChanged,
+            this, &CatCursorEffect::onWindowMinimizedChanged, Qt::UniqueConnection);
+    connect(w, &EffectWindow::windowFullScreenChanged,
+            this, &CatCursorEffect::onWindowFullScreenChanged, Qt::UniqueConnection);
+}
 
-    connect(w, &EffectWindow::windowStepUserMovedResized, this, [this](EffectWindow *, const RectF &) {
-        m_pointerPos = effects->cursorPos();
-        wakeAnimator();
-    }, Qt::UniqueConnection);
+void CatCursorEffect::onWindowStartUserMovedResized(EffectWindow *win)
+{
+    if (!win) return;
+    m_activeMoveResizeWin = win;
+    m_userMovingWindow = win->isUserMove();
+    m_userResizingWindow = win->isUserResize();
+    m_dbgWinEvents++;
+    updateCursorVisibility();
+    wakeAnimator();
+}
 
-    connect(w, &EffectWindow::windowFinishUserMovedResized, this, [this](EffectWindow *win) {
-        if (m_activeMoveResizeWin == win || !m_activeMoveResizeWin) {
-            m_activeMoveResizeWin = nullptr;
-            m_userMovingWindow = false;
-            m_userResizingWindow = false;
-        }
-        syncButtonStatesFromInput();
-        checkCursorShape();
-        wakeAnimator();
-    }, Qt::UniqueConnection);
+void CatCursorEffect::onWindowStepUserMovedResized(EffectWindow *, const RectF &)
+{
+    m_pointerPos = effects->cursorPos();
+    wakeAnimator();
+}
 
-    connect(w, &EffectWindow::windowMaximizedStateChanged, this, [this](EffectWindow *win, bool horizontal, bool vertical) {
-        syncButtonStatesFromInput();
-        checkCursorShape();
-        if (!m_enabled || !m_windowReactions || !win || !win->isVisible() || win->isSpecialWindow()) {
-            return;
-        }
-        m_dbgWinEvents++;
-        m_pendingWindowEvent = (horizontal && vertical) ? 1 : 2;
-        m_urgentStep = true;
-        wakeAnimator();
-        scheduleRepaint();
-    }, Qt::UniqueConnection);
+void CatCursorEffect::onWindowFinishUserMovedResized(EffectWindow *win)
+{
+    if (m_activeMoveResizeWin == win || !m_activeMoveResizeWin) {
+        m_activeMoveResizeWin = nullptr;
+        m_userMovingWindow = false;
+        m_userResizingWindow = false;
+    }
+    syncButtonStatesFromInput();
+    checkCursorShape();
+    wakeAnimator();
+}
 
-    connect(w, &EffectWindow::minimizedChanged, this, [this](EffectWindow *win) {
-        syncButtonStatesFromInput();
-        checkCursorShape();
-        if (!m_enabled || !m_windowReactions || !win || win->isSpecialWindow()) {
-            return;
-        }
-        m_dbgWinEvents++;
-        m_pendingWindowEvent = win->isMinimized() ? 3 : 4;
-        m_urgentStep = true;
-        wakeAnimator();
-        scheduleRepaint();
-    }, Qt::UniqueConnection);
+void CatCursorEffect::onWindowMaximizedStateChanged(EffectWindow *win, bool horizontal, bool vertical)
+{
+    syncButtonStatesFromInput();
+    checkCursorShape();
+    if (!m_enabled || !m_windowReactions || !win || !win->isVisible() || win->isSpecialWindow()) {
+        return;
+    }
+    m_dbgWinEvents++;
+    m_pendingWindowEvent = (horizontal && vertical) ? 1 : 2;
+    m_urgentStep = true;
+    wakeAnimator();
+    scheduleRepaint();
+}
 
-    connect(w, &EffectWindow::windowFullScreenChanged, this, [this](EffectWindow *) {
-        checkCursorShape();
-        updateCursorVisibility();
-        wakeAnimator();
-    }, Qt::UniqueConnection);
+void CatCursorEffect::onWindowMinimizedChanged(EffectWindow *win)
+{
+    syncButtonStatesFromInput();
+    checkCursorShape();
+    if (!m_enabled || !m_windowReactions || !win || win->isSpecialWindow()) {
+        return;
+    }
+    m_dbgWinEvents++;
+    m_pendingWindowEvent = win->isMinimized() ? 3 : 4;
+    m_urgentStep = true;
+    wakeAnimator();
+    scheduleRepaint();
+}
+
+void CatCursorEffect::onWindowFullScreenChanged(EffectWindow *)
+{
+    checkCursorShape();
+    updateCursorVisibility();
+    wakeAnimator();
 }
 
 void CatCursorEffect::untrackWindow(EffectWindow *w)
@@ -619,7 +638,12 @@ void CatCursorEffect::checkCursorShape()
     }
 
     updateCursorVisibility();
-    if (!isSuppressed()) {
+    if (isSuppressed()) {
+        if (!m_prevDirtyRect.isEmpty()) {
+            effects->addRepaint(m_prevDirtyRect);
+            m_prevDirtyRect = RectF();
+        }
+    } else {
         wakeAnimator();
     }
 }
