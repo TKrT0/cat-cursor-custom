@@ -1,0 +1,38 @@
+<RCC>
+    <qresource prefix="/shaders">
+        <file alias="cat.vert">../../shaders/cat.vert</file>
+        <file alias="cat.frag">../../shaders/cat.frag</file>
+        <file alias="tex.frag">../../shaders/tex.frag</file>
+        <file alias="spark.vert">../../shaders/spark.vert</file>
+        <file alias="spark.frag">../../shaders/spark.frag</file>
+    </qresource>
+    <qresource prefix="/qml">
+        <file alias="Main.qml">../qml/Main.qml</file>
+        <file alias="components/SvgIcon.qml">../qml/components/SvgIcon.qml</file>
+        <file alias="components/StudioSwitch.qml">../qml/components/StudioSwitch.qml</file>
+        <file alias="components/StudioSlider.qml">../qml/components/StudioSlider.qml</file>
+        <file alias="components/ColorSwatch.qml">../qml/components/ColorSwatch.qml</file>
+        <file alias="components/StudioCombo.qml">../qml/components/StudioCombo.qml</file>
+        <file alias="components/TitleBarButton.qml">../qml/components/TitleBarButton.qml</file>
+    </qresource>
+    <qresource prefix="/sounds">
+        <file alias="tap.wav">../../assets/Sounds/tap.wav</file>
+        <file alias="tap2.wav">../../assets/Sounds/tap2.wav</file>
+        <file alias="roll.wav">../../assets/Sounds/roll.wav</file>
+        <file alias="purr.wav">../../assets/Sounds/purr.wav</file>
+        <file alias="fall.wav">../../assets/Sounds/fall.wav</file>
+        <file alias="voice-cat.wav">../../assets/Sounds/voice-cat.wav</file>
+        <file alias="voice-fox.wav">../../assets/Sounds/voice-fox.wav</file>
+        <file alias="voice-bunny.wav">../../assets/Sounds/voice-bunny.wav</file>
+        <file alias="voice-bear.wav">../../assets/Sounds/voice-bear.wav</file>
+        <file alias="voice-dog.wav">../../assets/Sounds/voice-dog.wav</file>
+        <file alias="voice-picture.wav">../../assets/Sounds/voice-picture.wav</file>
+    </qresource>
+    <qresource prefix="/languages">
+        <file alias="en.json">../../assets/Languages/en.json</file>
+        <file alias="es.json">../../assets/Languages/es.json</file>
+        <file alias="fr.json">../../assets/Languages/fr.json</file>
+        <file alias="ja.json">../../assets/Languages/ja.json</file>
+        <file alias="zh-Hans.json">../../assets/Languages/zh-Hans.json</file>
+    </qresource>
+</RCC>

@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Category": "Appearance",
+        "Description": "Replaces your mouse pointer with an animated cat (or fox, bunny, bear, dog, or superhero) powered by Rust + GLSL",
+        "EnabledByDefault": false,
+        "Id": "catcursor_effect",
+        "License": "MIT",
+        "Name": "Cat Cursor",
+        "Version": "0.3.0"
+    },
+    "org.kde.kwin.effect": {
+        "enabledByDefaultMethod": false
+    }
+}

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Cat Cursor
+Comment=Animated cat, fox, bunny, bear, dog, and superhero companion for your KDE Plasma cursor
+Exec=cat-cursor
+Icon=cat-cursor
+Terminal=false
+Categories=Utility;Qt;KDE;
+StartupWMClass=cat-cursor
+StartupNotify=false

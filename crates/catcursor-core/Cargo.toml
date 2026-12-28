@@ -1,0 +1,12 @@
+[package]
+name = "catcursor-core"
+version = "0.1.0"
+edition = "2021"
+description = "Core animation, rig, follower, toys, and powers engine for Cat Cursor Linux"
+
+[lib]
+name = "catcursor_core"
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+# Zero external dependencies: compiles offline in <1s and produces a minimal staticlib for KWin FFI.
