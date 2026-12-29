@@ -236,7 +236,7 @@ unsafe fn is_window_above_overlay(overlay_hwnd: HWND, target: HWND) -> bool {
     }
     unsafe {
         let mut cur = GetWindow(overlay_hwnd, GW_HWNDPREV);
-        for _ in 0..48 {
+        for _ in 0..512 {
             if cur.is_null() {
                 return false;
             }
@@ -249,11 +249,38 @@ unsafe fn is_window_above_overlay(overlay_hwnd: HWND, target: HWND) -> bool {
     false
 }
 
-/// Checks whether the window directly underneath `pt` (e.g., Windows 11 XAML taskbar,
-/// `TaskListThumbnailWnd` minimized-window preview with the `×` close button, Start Menu,
-/// or elevated Task Manager) sits in a higher OS Z-order band above our layered overlay.
-/// First tries to raise our overlay; if DWM keeps that shell/UIPI window on top, returns `true`
-/// so we immediately reveal the native hardware cursor (which renders above every Z-order band).
+fn is_windows_shell_overlay_class(cls: &str) -> bool {
+    matches!(
+        cls,
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "TaskListThumbnailWnd"
+            | "NotifyIconOverflowWindow"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "Xaml_WindowedPopupClass"
+            | "XamlExplorerHostIslandWindow"
+            | "Windows.UI.Core.CoreWindow"
+            | "Windows.UI.Input.InputSite.WindowClass"
+            | "MultitaskingViewFrame"
+            | "TaskManagerWindow"
+            | "MSTaskSwWClass"
+            | "MSTaskListWClass"
+            | "TrayNotifyWnd"
+            | "ReBarWindow32"
+            | "PopupHost"
+    ) || cls.starts_with("TaskList")
+        || cls.starts_with("Shell_")
+        || cls.starts_with("Xaml")
+        || cls.starts_with("MSTask")
+        || cls.starts_with("NotifyIcon")
+        || cls.starts_with("TopLevelWindowForOverflow")
+}
+
+/// Checks whether the window directly underneath `pt` (e.g., Windows 10/11 taskbar,
+/// `TaskListThumbnailWnd` minimized-window preview with the `×` close button, XAML flyouts,
+/// Start Menu, or elevated Task Manager) sits in a protected Windows Shell / UIPI Z-order band
+/// above our layered overlay. Returns `true` so we immediately reveal the native hardware cursor
+/// (which Windows always renders on top of every Z-order band).
 unsafe fn check_higher_band_under_cursor(
     hwnd: HWND,
     yarn_hwnd: HWND,
@@ -272,36 +299,30 @@ unsafe fn check_higher_band_under_cursor(
         }
 
         let mut cls_buf = [0u16; 64];
-        let len = GetClassNameW(target, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
-        let cls_name = String::from_utf16_lossy(&cls_buf[..len]);
-        let is_shell_band = matches!(
-            cls_name.as_str(),
-            "Shell_TrayWnd"
-                | "Shell_SecondaryTrayWnd"
-                | "TaskListThumbnailWnd"
-                | "NotifyIconOverflowWindow"
-                | "TopLevelWindowForOverflowXamlIsland"
-                | "Xaml_WindowedPopupClass"
-                | "Windows.UI.Core.CoreWindow"
-                | "MultitaskingViewFrame"
-                | "TaskManagerWindow"
-                | "MSTaskSwWClass"
-                | "MSTaskListWClass"
-        );
+        let len_root = GetClassNameW(target, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
+        let cls_root = String::from_utf16_lossy(&cls_buf[..len_root]);
 
-        let above_before = is_window_above_overlay(hwnd, target);
-        if !above_before && !is_shell_band {
+        let mut is_shell = is_windows_shell_overlay_class(&cls_root);
+        if !is_shell && hit != target {
+            let len_hit = GetClassNameW(hit, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
+            let cls_hit = String::from_utf16_lossy(&cls_buf[..len_hit]);
+            is_shell = is_windows_shell_overlay_class(&cls_hit);
+        }
+
+        if is_shell {
+            // Protected Windows shell surfaces (Taskbar, TaskListThumbnailWnd previews, XAML
+            // flyouts, Start Menu, Task Manager) render in DWM ZBID_IMMERSIVE / ZBID_UIACCESS
+            // bands above normal Win32 apps — always reveal the hardware cursor so buttons like
+            // the preview `×` close button are 100% visible and easy to click.
+            return true;
+        }
+
+        if !is_window_above_overlay(hwnd, target) {
             return false;
         }
 
-        // Try raising our overlay (succeeds on Windows 10 classic taskbar / normal topmost popups)
-        if cls_name != "TaskManagerWindow" {
-            keep_overlay_topmost(hwnd, yarn_hwnd, yarn_visible, true);
-        }
-
-        // If Windows DWM Z-order bands (ZBID_IMMERSIVE / ZBID_UIACCESS / UIPI) still keep the
-        // taskbar, thumbnail preview, or elevated window above our overlay, reveal the native
-        // hardware cursor so the user can always see where they are clicking (e.g. preview `×`).
+        // Non-shell topmost window jumped above us: try raising our overlay first.
+        keep_overlay_topmost(hwnd, yarn_hwnd, yarn_visible, true);
         is_window_above_overlay(hwnd, target)
     }
 }
@@ -1988,8 +2009,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
 
             let active_now = enabled && !suppressed;
             if active_now
-                && visible
-                && now_check.duration_since(last_band_check) >= Duration::from_millis(40)
+                && now_check.duration_since(last_band_check) >= Duration::from_millis(30)
             {
                 last_band_check = now_check;
                 occluded_by_higher_band =
@@ -2075,6 +2095,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             input.left_clicks = l_clicks;
             input.right_clicks = r_clicks;
             input.other_clicks = m_clicks;
+            input.small = u8::from(occluded_by_higher_band);
             input.scroll = hs.scroll_ticks.swap(0, Ordering::Relaxed) as f64;
             input.typed = u8::from(hs.typing_events.swap(0, Ordering::Relaxed) > 0);
             input.dragging_window = u8::from(hs.win_dragging.load(Ordering::Relaxed));

@@ -360,7 +360,9 @@ struct StudioStrings {
     lang_tooltip: String,
     accent_tooltip: String,
     theme_tooltip: String,
+    #[allow(dead_code)]
     minimize_tip: String,
+    #[allow(dead_code)]
     maximize_tip: String,
     close_tip: String,
     palette_trigger: String,
@@ -2247,8 +2249,8 @@ impl Render for CatStudioView {
                     .flex_shrink_0(),
             )
             // CSD Window Controls
-            .child(
-                div()
+            .child({
+                let btn = div()
                     .id("wc-min")
                     .size(px(24.0))
                     .rounded(px(5.0))
@@ -2258,12 +2260,17 @@ impl Render for CatStudioView {
                     .justify_center()
                     .flex_shrink_0()
                     .cursor_pointer()
+                    .child(icon("icons/minimize.svg", 12.0, t.text_secondary));
+                #[cfg(target_os = "windows")]
+                let btn = btn.window_control_area(WindowControlArea::Min);
+                #[cfg(not(target_os = "windows"))]
+                let btn = btn
                     .tooltip(make_tooltip(s.minimize_tip.clone(), t))
-                    .on_click(|_, window, _| window.minimize_window())
-                    .child(icon("icons/minimize.svg", 12.0, t.text_secondary)),
-            )
-            .child(
-                div()
+                    .on_click(|_, window, _| window.minimize_window());
+                btn
+            })
+            .child({
+                let btn = div()
                     .id("wc-max")
                     .size(px(24.0))
                     .rounded(px(5.0))
@@ -2273,8 +2280,6 @@ impl Render for CatStudioView {
                     .justify_center()
                     .flex_shrink_0()
                     .cursor_pointer()
-                    .tooltip(make_tooltip(s.maximize_tip.clone(), t))
-                    .on_click(|_, window, _| window.zoom_window())
                     .child(icon(
                         if is_maximized {
                             "icons/restore.svg"
@@ -2283,8 +2288,18 @@ impl Render for CatStudioView {
                         },
                         11.0,
                         t.text_secondary,
-                    )),
-            )
+                    ));
+                // On Windows, GPUI's `window.zoom_window()` only calls SW_MAXIMIZE and never
+                // restores; `WindowControlArea::Max` (HTMAXBUTTON) natively toggles maximize <->
+                // windowed AND enables Windows 11 Snap Layouts on hover!
+                #[cfg(target_os = "windows")]
+                let btn = btn.window_control_area(WindowControlArea::Max);
+                #[cfg(not(target_os = "windows"))]
+                let btn = btn
+                    .tooltip(make_tooltip(s.maximize_tip.clone(), t))
+                    .on_click(|_, window, _| window.zoom_window());
+                btn
+            })
             .child(
                 div()
                     .id("wc-close")

@@ -2,7 +2,7 @@
 ; Zero-UAC per-user install to %LOCALAPPDATA%\CatCursor
 
 #define MyAppName "Cat Cursor"
-#define MyAppVersion "0.5.4"
+#define MyAppVersion "0.5.5"
 #define MyAppPublisher "Cat Cursor Project"
 #define MyAppURL "https://github.com/TKrT0/cat-cursor-kde"
 #define MyAppExeName "cat-cursor.exe"
