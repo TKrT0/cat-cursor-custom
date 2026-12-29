@@ -272,6 +272,12 @@ impl Follower {
             }
             self.anim.play(s, true);
             self.cue = Some(s);
+        } else if (m.left_clicks > 0 && m.right_clicks > 0)
+            || (m.left && m.right_clicks > 0)
+            || (m.right && m.left_clicks > 0)
+        {
+            self.anim.play(Act::BothPaws, true);
+            self.cue = Some(Act::BothPaws);
         } else if m.left_clicks > 0 {
             self.anim.play(Act::LeftPaw, true);
             self.cue = Some(Act::LeftPaw);

@@ -3,8 +3,8 @@
 use crate::avatar::make_cursor_bgra;
 use catcursor_core::ffi::{
     cat_engine_free, cat_engine_jump, cat_engine_new, cat_engine_prims, cat_engine_set_config,
-    cat_engine_set_style_json, cat_engine_sparks, cat_engine_step, cat_engine_uniforms,
-    cat_engine_yarn_grab, cat_engine_yarn_hit_test, cat_engine_yarn_remove,
+    cat_engine_set_style_json, cat_engine_sparks, cat_engine_step, cat_engine_sticker,
+    cat_engine_uniforms, cat_engine_yarn_grab, cat_engine_yarn_hit_test, cat_engine_yarn_remove,
     cat_engine_yarn_set_bounds, cat_engine_yarn_state, cat_engine_yarn_toss, CatConfig, CatEngine,
     CatFrameOut, CatMouseInput,
 };
@@ -22,10 +22,13 @@ use windows_sys::Win32::Foundation::{
     GetLastError, COLORREF, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CreateBitmap, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
-    EndPaint, GetDC, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, ReleaseDC, SelectObject,
-    AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
-    HBITMAP, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
+    BeginPaint, CreateBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC,
+    DeleteObject, DrawTextW, EndPaint, GetDC, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow,
+    ReleaseDC, SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER,
+    ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CLIP_DEFAULT_PRECIS,
+    DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_NOPREFIX,
+    DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, HBITMAP, HDC, HFONT, HMONITOR, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, TRANSPARENT,
 };
 use windows_sys::Win32::Graphics::OpenGL::{
     wglCreateContext, wglDeleteContext, wglGetProcAddress, wglMakeCurrent, ChoosePixelFormat,
@@ -184,6 +187,16 @@ fn compute_overlay_rect(
     let mut max_x = cat_r;
     let mut max_y = cat_b;
 
+    // Leave generous room above/around the companion when 2D FX (Meow speech bubble, Sleep Zzz,
+    // Purr hearts, Fall dizzy stars) are active so text bubbles never clip.
+    if matches!(frame.act, 5 | 11 | 12 | 14) {
+        let pad_x = 56.0 * (frame.scale as f64).max(0.6);
+        let pad_top = 68.0 * (frame.scale as f64).max(0.6);
+        min_x -= pad_x;
+        max_x += pad_x;
+        min_y -= pad_top;
+    }
+
     if draw_dot {
         min_x = min_x.min(mouse_x - 14.0);
         min_y = min_y.min(mouse_y - 14.0);
@@ -255,6 +268,48 @@ unsafe fn is_window_above_overlay(overlay_hwnd: HWND, target: HWND) -> bool {
     false
 }
 
+/// Disables Windows DWM fade/zoom transition animations on our click-through layered windows.
+/// Prevents AMD Radeon iGPU / MPO drivers from flashing opaque black backing planes when
+/// elevated windows like Task Manager open or change visibility.
+unsafe fn disable_dwm_transitions(hwnd: HWND) {
+    unsafe {
+        let dwmapi = LoadLibraryA(b"dwmapi.dll\0".as_ptr());
+        if !dwmapi.is_null() {
+            if let Some(p) = GetProcAddress(dwmapi, b"DwmSetWindowAttribute\0".as_ptr()) {
+                let set_attr: unsafe extern "system" fn(
+                    HWND,
+                    u32,
+                    *const core::ffi::c_void,
+                    u32,
+                ) -> i32 = std::mem::transmute(p);
+                let val: i32 = 1; // TRUE
+                // DWMWA_TRANSITIONS_FORCEDISABLED = 3
+                let _ = set_attr(
+                    hwnd,
+                    3,
+                    &val as *const i32 as *const core::ffi::c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+            }
+        }
+    }
+}
+
+/// Returns `true` when Windows Task Manager (`TaskManagerWindow`, elevated UIPI) is currently
+/// the foreground window. Hiding the layered overlay while Task Manager is foreground eliminates
+/// AMD iGPU MPO black-background glitches across all drivers.
+unsafe fn is_task_manager_foreground() -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() {
+            return false;
+        }
+        let mut cls_buf = [0u16; 64];
+        let len = GetClassNameW(fg, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
+        String::from_utf16_lossy(&cls_buf[..len]) == "TaskManagerWindow"
+    }
+}
+
 fn is_windows_shell_overlay_class(cls: &str) -> bool {
     matches!(
         cls,
@@ -264,34 +319,26 @@ fn is_windows_shell_overlay_class(cls: &str) -> bool {
             | "ThumbnailDeviceHelperWnd"
             | "NotifyIconOverflowWindow"
             | "TopLevelWindowForOverflowXamlIsland"
-            | "Xaml_WindowedPopupClass"
             | "XamlExplorerHostIslandWindow"
             | "Windows.UI.Core.CoreWindow"
-            | "Windows.UI.Input.InputSite.WindowClass"
-            | "Windows.UI.Composition.DesktopWindowContentBridge"
             | "MultitaskingViewFrame"
             | "TaskManagerWindow"
             | "MSTaskSwWClass"
             | "MSTaskListWClass"
             | "TrayNotifyWnd"
             | "ReBarWindow32"
-            | "PopupHost"
     ) || cls.starts_with("TaskList")
         || cls.starts_with("Shell_")
-        || cls.starts_with("Xaml")
         || cls.starts_with("MSTask")
         || cls.starts_with("NotifyIcon")
         || cls.starts_with("TopLevelWindowForOverflow")
-        || cls.starts_with("Windows.UI.")
 }
 
 /// Checks whether the pointer `pt` is currently over a Windows Shell / UIPI surface that lives in
 /// a protected DWM Z-order band above normal Win32 apps (Taskbar, `TaskListThumbnailWnd` app
-/// previews with the `×` close button, XAML flyouts, Start Menu, or elevated Task Manager).
-/// Combines 3 layers so it works reliably across all Windows 10 and Windows 11 builds:
-///   1. Direct `FindWindowW("TaskListThumbnailWnd")` + `IsWindowVisible` + `GetWindowRect` hit check
-///   2. Any `WS_EX_TOPMOST` window belonging to `explorer.exe` (same PID as `Shell_TrayWnd`)
-///   3. Known shell class names + 512-step `GW_HWNDPREV` fallback for other higher-band overlays.
+/// previews with the `×` close button, Start Menu, or elevated Task Manager).
+/// Deliberately excludes normal right-click context menus (`#32768`, `Xaml_WindowedPopupClass`)
+/// so right-clicking never hides superhero particles!
 unsafe fn check_higher_band_under_cursor(
     hwnd: HWND,
     yarn_hwnd: HWND,
@@ -300,6 +347,12 @@ unsafe fn check_higher_band_under_cursor(
     explorer_pid_cache: &mut u32,
 ) -> bool {
     unsafe {
+        // Layer 0: If elevated Task Manager is foreground, switch cleanly to hardware Mini-Cat
+        // so AMD iGPU MPO drivers never composite a black plane behind Taskmgr.exe.
+        if is_task_manager_foreground() {
+            return true;
+        }
+
         // Layer 1: Direct check for the Windows 10/11 taskbar thumbnail preview popup
         static THUMB_CLS: OnceLock<Vec<u16>> = OnceLock::new();
         static TRAY_CLS: OnceLock<Vec<u16>> = OnceLock::new();
@@ -344,7 +397,16 @@ unsafe fn check_higher_band_under_cursor(
             return false;
         }
 
-        // Layer 2: Any WS_EX_TOPMOST window owned by explorer.exe (taskbars, previews, flyouts)
+        let mut cls_buf = [0u16; 64];
+        let len_root = GetClassNameW(target, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
+        let cls_root = String::from_utf16_lossy(&cls_buf[..len_root]);
+
+        // Never treat normal right-click context menus as taskbar occlusion (keeps particles visible!)
+        if cls_root == "#32768" || cls_root == "Xaml_WindowedPopupClass" {
+            return false;
+        }
+
+        // Layer 2: Any WS_EX_TOPMOST window owned by explorer.exe (taskbars, previews, tray flyouts)
         if *explorer_pid_cache != 0 {
             let mut target_pid: u32 = 0;
             GetWindowThreadProcessId(target, &mut target_pid);
@@ -356,11 +418,7 @@ unsafe fn check_higher_band_under_cursor(
             }
         }
 
-        // Layer 3: Known Windows Shell / XAML / Task Manager classes
-        let mut cls_buf = [0u16; 64];
-        let len_root = GetClassNameW(target, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
-        let cls_root = String::from_utf16_lossy(&cls_buf[..len_root]);
-
+        // Layer 3: Known Windows Shell / Task Manager classes
         let mut is_shell = is_windows_shell_overlay_class(&cls_root);
         if !is_shell && hit != target {
             let len_hit = GetClassNameW(hit, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
@@ -1448,8 +1506,8 @@ impl OverlayGl {
                 }
             }
 
-            // 2. Companion character SDF body at exact KWin screen quad
-            if frame.prim_count > 0 && alpha > 0.005 {
+            // 2. Companion character SDF body at exact KWin screen quad (skip when in Sticker mode)
+            if frame.is_picture == 0 && frame.prim_count > 0 && alpha > 0.005 {
                 let u_ptr = cat_engine_uniforms(engine);
                 let p_ptr = cat_engine_prims(engine);
                 if !u_ptr.is_null() && !p_ptr.is_null() {
@@ -1793,6 +1851,753 @@ impl Drop for KWinBridge {
     }
 }
 
+// ============================================================================
+// Native 2D FX & Sticker Overlay Renderer (Speech Bubble "Dice", Zzz, Hearts,
+// Dizzy Stars, Tap Marks & Custom Picture/Emoji Stickers)
+// ============================================================================
+
+const TEXT_SCRATCH_W: i32 = 320;
+const TEXT_SCRATCH_H: i32 = 96;
+
+struct Win2dFx {
+    text_dc: HDC,
+    text_bmp: HBITMAP,
+    text_old_bmp: *mut core::ffi::c_void,
+    text_bits: *mut core::ffi::c_void,
+    cached_img_path: String,
+    cached_img_rgba: Option<(u32, u32, Vec<u8>)>,
+}
+
+impl Win2dFx {
+    unsafe fn new(screen_dc: HDC) -> Self {
+        let (text_dc, text_bmp, text_old_bmp, text_bits) =
+            unsafe { create_top_down_dib(screen_dc, TEXT_SCRATCH_W, TEXT_SCRATCH_H) };
+        Self {
+            text_dc,
+            text_bmp,
+            text_old_bmp,
+            text_bits,
+            cached_img_path: String::new(),
+            cached_img_rgba: None,
+        }
+    }
+
+    fn blend_over_dib(
+        dst: &mut [u8],
+        draw_w: i32,
+        draw_h: i32,
+        x: i32,
+        y: i32,
+        sr: f32,
+        sg: f32,
+        sb: f32,
+        sa: f32,
+    ) {
+        if x < 0 || y < 0 || x >= draw_w || y >= draw_h || sa <= 0.002 {
+            return;
+        }
+        let a = sa.clamp(0.0, 1.0);
+        let inv = 1.0 - a;
+        let idx = ((y as usize) * (MAX_OVERLAY_W as usize) + (x as usize)) * 4;
+        if idx + 3 >= dst.len() {
+            return;
+        }
+        let db = dst[idx] as f32 / 255.0;
+        let dg = dst[idx + 1] as f32 / 255.0;
+        let dr = dst[idx + 2] as f32 / 255.0;
+        let da = dst[idx + 3] as f32 / 255.0;
+
+        let out_a = (a + da * inv).clamp(0.0, 1.0);
+        let out_r = (sr * a + dr * inv).clamp(0.0, out_a);
+        let out_g = (sg * a + dg * inv).clamp(0.0, out_a);
+        let out_b = (sb * a + db * inv).clamp(0.0, out_a);
+
+        let ua = (out_a * 255.0).round() as u8;
+        dst[idx] = ((out_b * 255.0).round() as u8).min(ua);
+        dst[idx + 1] = ((out_g * 255.0).round() as u8).min(ua);
+        dst[idx + 2] = ((out_r * 255.0).round() as u8).min(ua);
+        dst[idx + 3] = ua;
+    }
+
+    fn draw_comic_oval(
+        dst: &mut [u8],
+        draw_w: i32,
+        draw_h: i32,
+        cx: f32,
+        cy: f32,
+        rx: f32,
+        ry: f32,
+        border: f32,
+        alpha: f32,
+    ) {
+        let min_x = ((cx - rx - border - 2.0).floor() as i32).max(0);
+        let max_x = ((cx + rx + border + 2.0).ceil() as i32).min(draw_w - 1);
+        let min_y = ((cy - ry - border - 2.0).floor() as i32).max(0);
+        let max_y = ((cy + ry + border + 2.0).ceil() as i32).min(draw_h - 1);
+        let rmin = rx.min(ry).max(1.0);
+        for py in min_y..=max_y {
+            let dy = (py as f32 + 0.5 - cy) / ry.max(1.0);
+            for px in min_x..=max_x {
+                let dx = (px as f32 + 0.5 - cx) / rx.max(1.0);
+                let d_px = (dx.hypot(dy) - 1.0) * rmin;
+                let outer_a = (0.5 - (d_px - border * 0.5) / 1.15).clamp(0.0, 1.0);
+                if outer_a <= 0.002 {
+                    continue;
+                }
+                let inner_a = (0.5 - (d_px + border * 0.5) / 1.15).clamp(0.0, 1.0);
+                // Crisp #141414 comic outline + pure #FFFFFF fill
+                let sr = 0.08 + 0.92 * inner_a;
+                let sg = 0.08 + 0.92 * inner_a;
+                let sb = 0.08 + 0.92 * inner_a;
+                Self::blend_over_dib(dst, draw_w, draw_h, px, py, sr, sg, sb, outer_a * alpha);
+            }
+        }
+    }
+
+    fn draw_line_halo(
+        dst: &mut [u8],
+        draw_w: i32,
+        draw_h: i32,
+        ax: f32,
+        ay: f32,
+        bx: f32,
+        by: f32,
+        radius: f32,
+        alpha: f32,
+    ) {
+        let pad = radius + 2.5;
+        let min_x = (ax.min(bx) - pad).floor() as i32;
+        let max_x = (ax.max(bx) + pad).ceil() as i32;
+        let min_y = (ay.min(by) - pad).floor() as i32;
+        let max_y = (ay.max(by) + pad).ceil() as i32;
+        let bax = bx - ax;
+        let bay = by - ay;
+        let denom = (bax * bax + bay * bay).max(1e-4);
+        for py in min_y.max(0)..=max_y.min(draw_h - 1) {
+            let y = py as f32 + 0.5;
+            for px in min_x.max(0)..=max_x.min(draw_w - 1) {
+                let x = px as f32 + 0.5;
+                let t = (((x - ax) * bax + (y - ay) * bay) / denom).clamp(0.0, 1.0);
+                let d = (x - (ax + bax * t)).hypot(y - (ay + bay * t));
+                let halo_a = (0.5 - (d - (radius + 1.2)) / 1.1).clamp(0.0, 1.0);
+                if halo_a > 0.002 {
+                    Self::blend_over_dib(
+                        dst,
+                        draw_w,
+                        draw_h,
+                        px,
+                        py,
+                        0.98,
+                        0.98,
+                        0.97,
+                        halo_a * alpha * 0.85,
+                    );
+                }
+                let core_a = (0.5 - (d - radius) / 1.0).clamp(0.0, 1.0);
+                if core_a > 0.002 {
+                    Self::blend_over_dib(dst, draw_w, draw_h, px, py, 0.10, 0.10, 0.10, core_a * alpha);
+                }
+            }
+        }
+    }
+
+    fn draw_heart(
+        dst: &mut [u8],
+        draw_w: i32,
+        draw_h: i32,
+        cx: f32,
+        cy: f32,
+        r: f32,
+        col: [f32; 3],
+        alpha: f32,
+    ) {
+        let pad = r * 1.55 + 2.5;
+        let min_x = ((cx - pad).floor() as i32).max(0);
+        let max_x = ((cx + pad).ceil() as i32).min(draw_w - 1);
+        let min_y = ((cy - pad).floor() as i32).max(0);
+        let max_y = ((cy + pad).ceil() as i32).min(draw_h - 1);
+        let inv_r = 1.0 / r.max(1.0);
+        for py in min_y..=max_y {
+            let qy = -(py as f32 + 0.5 - cy) * inv_r + 0.25;
+            for px in min_x..=max_x {
+                let qx = (px as f32 + 0.5 - cx).abs() * inv_r;
+                // Analytic heart SDF approximation
+                let d_unit = if qy + qx > 1.0 {
+                    ((qx - 0.25).hypot(qy - 0.75) - 0.3535) * r
+                } else {
+                    let t = (0.5 * (qx + qy)).max(0.0);
+                    let d1 = qx.hypot(qy - 1.0);
+                    let d2 = (qx - t).hypot(qy - t);
+                    let sgn = if qx - qy < 0.0 { -1.0 } else { 1.0 };
+                    d1.min(d2) * sgn * r
+                };
+                let halo_a = (0.5 - (d_unit - 1.4) / 1.1).clamp(0.0, 1.0);
+                if halo_a > 0.002 {
+                    Self::blend_over_dib(dst, draw_w, draw_h, px, py, 0.98, 0.98, 0.97, halo_a * alpha);
+                }
+                let fill_a = (0.5 - d_unit / 1.0).clamp(0.0, 1.0);
+                if fill_a > 0.002 {
+                    Self::blend_over_dib(
+                        dst,
+                        draw_w,
+                        draw_h,
+                        px,
+                        py,
+                        col[0],
+                        col[1],
+                        col[2],
+                        fill_a * alpha,
+                    );
+                }
+            }
+        }
+    }
+
+    fn draw_star(
+        dst: &mut [u8],
+        draw_w: i32,
+        draw_h: i32,
+        cx: f32,
+        cy: f32,
+        r: f32,
+        col: [f32; 3],
+        alpha: f32,
+    ) {
+        let pad = r + 3.0;
+        let min_x = ((cx - pad).floor() as i32).max(0);
+        let max_x = ((cx + pad).ceil() as i32).min(draw_w - 1);
+        let min_y = ((cy - pad).floor() as i32).max(0);
+        let max_y = ((cy + pad).ceil() as i32).min(draw_h - 1);
+        let inv_r = 1.0 / r.max(1.0);
+        for py in min_y..=max_y {
+            let ay = (py as f32 + 0.5 - cy).abs() * inv_r;
+            for px in min_x..=max_x {
+                let ax = (px as f32 + 0.5 - cx).abs() * inv_r;
+                let d_unit = (ax.sqrt() + ay.sqrt() - 1.0) * r;
+                let halo_a = (0.5 - (d_unit - 1.3) / 1.1).clamp(0.0, 1.0);
+                if halo_a > 0.002 {
+                    Self::blend_over_dib(dst, draw_w, draw_h, px, py, 0.98, 0.98, 0.97, halo_a * alpha);
+                }
+                let fill_a = (0.5 - d_unit / 1.0).clamp(0.0, 1.0);
+                if fill_a > 0.002 {
+                    Self::blend_over_dib(
+                        dst,
+                        draw_w,
+                        draw_h,
+                        px,
+                        py,
+                        col[0],
+                        col[1],
+                        col[2],
+                        fill_a * alpha,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Renders crisp full-Unicode text via GDI grayscale antialiasing onto the scratch DIB, then
+    /// composites it with mathematically valid premultiplied alpha onto `dst` (zero GDI alpha bugs!).
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn measure_and_draw_text(
+        &self,
+        text: &str,
+        face: &str,
+        px_height: i32,
+        dst: &mut [u8],
+        draw_w: i32,
+        draw_h: i32,
+        cx: f32,
+        cy: f32,
+        col: [f32; 3],
+        halo: Option<[f32; 3]>,
+        alpha: f32,
+    ) -> (i32, i32) {
+        if self.text_bits.is_null() || text.is_empty() || px_height < 6 {
+            return (0, 0);
+        }
+        unsafe {
+            let face_w = wide(face);
+            let text_w = wide(text);
+            let font: HFONT = CreateFontW(
+                -px_height,
+                0,
+                0,
+                0,
+                FW_BOLD as i32,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET as u32,
+                OUT_DEFAULT_PRECIS as u32,
+                CLIP_DEFAULT_PRECIS as u32,
+                ANTIALIASED_QUALITY as u32,
+                (DEFAULT_PITCH | FF_SWISS) as u32,
+                face_w.as_ptr(),
+            );
+            if font.is_null() {
+                return (0, 0);
+            }
+            let old_font = SelectObject(self.text_dc, font as *mut _);
+            SetBkMode(self.text_dc, TRANSPARENT as i32);
+            SetTextColor(self.text_dc, 0x00FF_FFFF as COLORREF);
+
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: TEXT_SCRATCH_W - 8,
+                bottom: TEXT_SCRATCH_H - 8,
+            };
+            let char_len = (text_w.len() as i32 - 1).max(0);
+            DrawTextW(
+                self.text_dc,
+                text_w.as_ptr(),
+                char_len,
+                &mut rc,
+                DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+            );
+            let tw = (rc.right - rc.left + 6).clamp(8, TEXT_SCRATCH_W);
+            let th = (rc.bottom - rc.top + 6).clamp(8, TEXT_SCRATCH_H);
+
+            // Clear only the used region of scratch DIB to pure black
+            let src_slice = std::slice::from_raw_parts_mut(
+                self.text_bits as *mut u8,
+                (TEXT_SCRATCH_W * TEXT_SCRATCH_H * 4) as usize,
+            );
+            for y in 0..(th as usize) {
+                let row = y * (TEXT_SCRATCH_W as usize) * 4;
+                src_slice[row..row + (tw as usize) * 4].fill(0);
+            }
+
+            let mut draw_rc = RECT {
+                left: 0,
+                top: 0,
+                right: tw,
+                bottom: th,
+            };
+            DrawTextW(
+                self.text_dc,
+                text_w.as_ptr(),
+                char_len,
+                &mut draw_rc,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            );
+
+            SelectObject(self.text_dc, old_font);
+            DeleteObject(font as *mut _);
+
+            let ox = (cx - tw as f32 * 0.5).round() as i32;
+            let oy = (cy - th as f32 * 0.5).round() as i32;
+
+            if let Some(hcol) = halo {
+                for y in 0..th {
+                    for x in 0..tw {
+                        let sidx = ((y as usize) * (TEXT_SCRATCH_W as usize) + (x as usize)) * 4;
+                        let cov = src_slice[sidx + 1] as f32 / 255.0;
+                        if cov > 0.12 {
+                            for dy in -1..=1 {
+                                for dx in -1..=1 {
+                                    Self::blend_over_dib(
+                                        dst,
+                                        draw_w,
+                                        draw_h,
+                                        ox + x + dx,
+                                        oy + y + dy,
+                                        hcol[0],
+                                        hcol[1],
+                                        hcol[2],
+                                        cov * alpha * 0.85,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            for y in 0..th {
+                for x in 0..tw {
+                    let sidx = ((y as usize) * (TEXT_SCRATCH_W as usize) + (x as usize)) * 4;
+                    let cov = src_slice[sidx + 1] as f32 / 255.0;
+                    if cov > 0.01 {
+                        Self::blend_over_dib(
+                            dst,
+                            draw_w,
+                            draw_h,
+                            ox + x,
+                            oy + y,
+                            col[0],
+                            col[1],
+                            col[2],
+                            cov * alpha,
+                        );
+                    }
+                }
+            }
+            (tw, th)
+        }
+    }
+
+    unsafe fn measure_text_width(&self, text: &str, px_height: i32) -> f32 {
+        if text.is_empty() || px_height < 6 {
+            return 40.0;
+        }
+        unsafe {
+            let face_w = wide("Segoe UI");
+            let text_w = wide(text);
+            let font: HFONT = CreateFontW(
+                -px_height,
+                0,
+                0,
+                0,
+                FW_BOLD as i32,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET as u32,
+                OUT_DEFAULT_PRECIS as u32,
+                CLIP_DEFAULT_PRECIS as u32,
+                ANTIALIASED_QUALITY as u32,
+                (DEFAULT_PITCH | FF_SWISS) as u32,
+                face_w.as_ptr(),
+            );
+            if font.is_null() {
+                return (text.chars().count() as f32) * (px_height as f32 * 0.62);
+            }
+            let old_font = SelectObject(self.text_dc, font as *mut _);
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: TEXT_SCRATCH_W,
+                bottom: TEXT_SCRATCH_H,
+            };
+            let char_len = (text_w.len() as i32 - 1).max(0);
+            DrawTextW(
+                self.text_dc,
+                text_w.as_ptr(),
+                char_len,
+                &mut rc,
+                DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+            );
+            SelectObject(self.text_dc, old_font);
+            DeleteObject(font as *mut _);
+            (rc.right - rc.left) as f32
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn paint_all(
+        &mut self,
+        engine: *const CatEngine,
+        frame: &CatFrameOut,
+        style: &Style,
+        says: &str,
+        win_left: i32,
+        win_top: i32,
+        draw_w: i32,
+        draw_h: i32,
+        opacity: f32,
+        dst: &mut [u8],
+    ) {
+        let base_alpha = (frame.alpha * opacity).clamp(0.0, 1.0);
+        if base_alpha <= 0.005 {
+            return;
+        }
+
+        let sc = frame.scale.max(0.25);
+        let to_local = |cx: f32, cy: f32| -> (f32, f32) {
+            (
+                (frame.quad_left as f32 + cx * sc) - win_left as f32,
+                (frame.quad_top as f32 + (220.0 - cy) * sc) - win_top as f32,
+            )
+        };
+
+        // 0. Picture / Emoji sticker mode body (since SDF rig is skipped when is_picture != 0)
+        if frame.is_picture != 0 {
+            let st = unsafe { cat_engine_sticker(engine) };
+            let (sh_cx, sh_cy) = to_local(122.0, 50.0);
+            let sh_rx = 30.0 * st.shadow_sx * sc;
+            let sh_ry = 8.0 * sc;
+            let smin_x = ((sh_cx - sh_rx - 2.0).floor() as i32).max(0);
+            let smax_x = ((sh_cx + sh_rx + 2.0).ceil() as i32).min(draw_w - 1);
+            let smin_y = ((sh_cy - sh_ry - 2.0).floor() as i32).max(0);
+            let smax_y = ((sh_cy + sh_ry + 2.0).ceil() as i32).min(draw_h - 1);
+            for py in smin_y..=smax_y {
+                let dy = (py as f32 + 0.5 - sh_cy) / sh_ry.max(1.0);
+                for px in smin_x..=smax_x {
+                    let dx = (px as f32 + 0.5 - sh_cx) / sh_rx.max(1.0);
+                    let d = dx.hypot(dy);
+                    if d < 1.0 {
+                        let a = (1.0 - d * d) * 0.16 * base_alpha;
+                        Self::blend_over_dib(dst, draw_w, draw_h, px, py, 0.0, 0.0, 0.0, a);
+                    }
+                }
+            }
+
+            let (cx, cy) = to_local(120.0 + st.x, 58.0 + st.y + 34.0);
+            let want_path = style.image_file.as_deref().unwrap_or("");
+            if want_path != self.cached_img_path {
+                self.cached_img_path = want_path.to_string();
+                self.cached_img_rgba = if !want_path.is_empty() {
+                    image::open(want_path).ok().map(|im| {
+                        let rgba = im.to_rgba8();
+                        (rgba.width(), rgba.height(), rgba.into_raw())
+                    })
+                } else {
+                    None
+                };
+            }
+
+            if let Some((iw, ih, ref buf)) = self.cached_img_rgba {
+                let d_px = 78.0 * sc;
+                let fit = (d_px / (iw.max(1) as f32)).min(d_px / (ih.max(1) as f32));
+                let hw = (iw as f32) * fit * 0.5 * st.sx.abs().max(0.2);
+                let hh = (ih as f32) * fit * 0.5 * st.sy.abs().max(0.2);
+                let cos_r = (-st.rot).cos();
+                let sin_r = (-st.rot).sin();
+                let rad = hw.hypot(hh) + 2.0;
+                let min_x = ((cx - rad).floor() as i32).max(0);
+                let max_x = ((cx + rad).ceil() as i32).min(draw_w - 1);
+                let min_y = ((cy - rad).floor() as i32).max(0);
+                let max_y = ((cy + rad).ceil() as i32).min(draw_h - 1);
+                for py in min_y..=max_y {
+                    let ry = py as f32 + 0.5 - cy;
+                    for px in min_x..=max_x {
+                        let rx = px as f32 + 0.5 - cx;
+                        let lx = rx * cos_r + ry * sin_r;
+                        let ly = -rx * sin_r + ry * cos_r;
+                        let u = (lx / hw.max(1.0)) * 0.5 + 0.5;
+                        let v = (ly / hh.max(1.0)) * 0.5 + 0.5;
+                        if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v) {
+                            let sx = ((u * (iw as f32)) as u32).min(iw - 1);
+                            let sy = ((v * (ih as f32)) as u32).min(ih - 1);
+                            let idx = ((sy * iw + sx) * 4) as usize;
+                            let a = (buf[idx + 3] as f32 / 255.0) * base_alpha;
+                            if a > 0.01 {
+                                Self::blend_over_dib(
+                                    dst,
+                                    draw_w,
+                                    draw_h,
+                                    px,
+                                    py,
+                                    buf[idx] as f32 / 255.0,
+                                    buf[idx + 1] as f32 / 255.0,
+                                    buf[idx + 2] as f32 / 255.0,
+                                    a,
+                                );
+                            }
+                        }
+                    }
+                }
+            } else {
+                let emoji = if style.emoji.is_empty() {
+                    "🐸"
+                } else {
+                    style.emoji.as_str()
+                };
+                let fh = (54.0 * sc * st.sy.abs().clamp(0.5, 1.5)).round() as i32;
+                let r = 34.0 * sc;
+                Self::draw_comic_oval(dst, draw_w, draw_h, cx, cy, r, r, 2.2 * sc, base_alpha);
+                unsafe {
+                    let _ = self.measure_and_draw_text(
+                        emoji,
+                        "Segoe UI Emoji",
+                        fh.clamp(16, 76),
+                        dst,
+                        draw_w,
+                        draw_h,
+                        cx,
+                        cy,
+                        [0.12, 0.12, 0.12],
+                        None,
+                        base_alpha,
+                    );
+                }
+            }
+        }
+
+        if frame.fx_active == 0 {
+            return;
+        }
+
+        let t = frame.anim_t;
+        let accent = [
+            frame.accent_rgba[0],
+            frame.accent_rgba[1],
+            frame.accent_rgba[2],
+        ];
+
+        match frame.act {
+            // Tap marks on left / right / both paw clicks
+            7 | 8 | 9 => {
+                let k = (t - 0.09) / 0.3;
+                if k > 0.0 && k < 1.0 {
+                    let dir = frame.anim_heading;
+                    let base = (dir.sin() * 0.42).atan2(dir.cos());
+                    let a = (1.0 - k) * base_alpha;
+                    for i in -2..=2 {
+                        let g = base + (i as f32) * 0.5;
+                        let r0 = 9.0 + 7.0 * k;
+                        let r1 = r0 + 7.0 * (1.0 - k * 0.6);
+                        let ux = g.cos();
+                        let uy = g.sin() * 0.75;
+                        let (ax, ay) = to_local(frame.paw_x + ux * r0, frame.paw_y + uy * r0);
+                        let (bx, by) = to_local(frame.paw_x + ux * r1, frame.paw_y + uy * r1);
+                        Self::draw_line_halo(dst, draw_w, draw_h, ax, ay, bx, by, 1.1 * sc, a);
+                    }
+                }
+            }
+            // Sleeping Zzz
+            5 => {
+                if t > 1.2 {
+                    for i in 0..3 {
+                        let k = ((t - 1.2) / 2.7 + (i as f32) / 3.0) % 1.0;
+                        let x = frame.head_x + 12.0 + 17.0 * k + (k * 7.0).sin() * 2.0;
+                        let y = frame.ear_top_y + 2.0 + 36.0 * k;
+                        let (lx, ly) = to_local(x, y);
+                        let a = (k * 6.0).min(1.0) * (1.0 - k) * base_alpha;
+                        let fh = ((11.0 + 11.0 * k) * sc).round() as i32;
+                        unsafe {
+                            let _ = self.measure_and_draw_text(
+                                "Z",
+                                "Segoe UI",
+                                fh.clamp(10, 42),
+                                dst,
+                                draw_w,
+                                draw_h,
+                                lx,
+                                ly,
+                                [0.15, 0.15, 0.15],
+                                Some([0.98, 0.98, 0.97]),
+                                a,
+                            );
+                        }
+                    }
+                }
+            }
+            // Comic speech bubble ("MEOW!" / custom "Dice" word)
+            14 => {
+                let pop = (t / 0.13).min(1.0);
+                let out = ((t - 0.88) / 0.22).max(0.0);
+                let k = (if pop < 1.0 { pop * 1.12 } else { 1.0 }) * (1.0 - out * 0.35);
+                let size = (0.62 + 0.5 * frame.anim_loudness) * k;
+                let a = (1.0 - out).clamp(0.0, 1.0) * base_alpha;
+                if size > 0.05 && a > 0.01 {
+                    let side = if frame.anim_heading.cos() > 0.2 { 1.0 } else { -1.0 };
+                    let txt = if says.trim().is_empty() { "MEOW!" } else { says };
+                    let font_px = (20.0 * sc * size).round().clamp(11.0, 46.0) as i32;
+                    let text_w = unsafe { self.measure_text_width(txt, font_px) };
+                    let bw = (text_w + 26.0 * sc * size).max(58.0 * sc * size);
+                    let bh = 32.0 * sc * size;
+                    let cx_canvas = frame.head_x + side * 26.0;
+                    let cy_canvas = frame.ear_top_y + 26.0;
+                    let (bcx, bcy) = to_local(cx_canvas, cy_canvas);
+
+                    // Two small leading thought dots under the comic oval
+                    let d1x = bcx - side * 14.0 * sc * size;
+                    let d1y = bcy + 22.0 * sc * size;
+                    let d2x = bcx - side * 18.0 * sc * size;
+                    let d2y = bcy + 30.0 * sc * size;
+                    Self::draw_comic_oval(
+                        dst,
+                        draw_w,
+                        draw_h,
+                        d2x,
+                        d2y,
+                        2.8 * sc * size,
+                        2.3 * sc * size,
+                        1.7 * sc * size,
+                        a,
+                    );
+                    Self::draw_comic_oval(
+                        dst,
+                        draw_w,
+                        draw_h,
+                        d1x,
+                        d1y,
+                        4.4 * sc * size,
+                        3.7 * sc * size,
+                        1.9 * sc * size,
+                        a,
+                    );
+                    // Main speech bubble oval + crisp bold "Dice" text
+                    let wob_y = (t * 18.0).sin() * 1.4 * sc * size;
+                    Self::draw_comic_oval(
+                        dst,
+                        draw_w,
+                        draw_h,
+                        bcx,
+                        bcy + wob_y,
+                        bw * 0.5,
+                        bh * 0.5,
+                        2.6 * sc * size,
+                        a,
+                    );
+                    unsafe {
+                        let _ = self.measure_and_draw_text(
+                            txt,
+                            "Segoe UI",
+                            font_px,
+                            dst,
+                            draw_w,
+                            draw_h,
+                            bcx,
+                            bcy + wob_y,
+                            [0.05, 0.05, 0.05],
+                            None,
+                            a,
+                        );
+                    }
+                }
+            }
+            // Purr rising hearts
+            12 => {
+                for i in 0..4 {
+                    let k = t / 1.5 - (i as f32) * 0.16;
+                    if k <= 0.0 || k >= 1.0 {
+                        continue;
+                    }
+                    let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+                    let x = frame.head_x + side * (17.0 + (i as f32) * 4.0) + (k * 8.0).sin() * 2.0;
+                    let y = frame.ear_top_y - 8.0 + 34.0 * k;
+                    let (lx, ly) = to_local(x, y);
+                    let a = (1.0 - k * k) * base_alpha;
+                    let r = (5.5 + ((i % 3) as f32) * 1.6) * sc;
+                    Self::draw_heart(dst, draw_w, draw_h, lx, ly, r, accent, a);
+                }
+            }
+            // Fall orbiting dizzy stars
+            11 => {
+                if t > 0.8 {
+                    let fade =
+                        ((t - 0.8) * 5.0).min(1.0) * ((2.6 - t) * 4.0).clamp(0.0, 1.0) * base_alpha;
+                    if fade > 0.01 {
+                        for i in 0..5 {
+                            let g = (i as f32) / 5.0 * std::f32::consts::TAU + t * 4.0;
+                            let x = frame.head_x + g.cos() * 23.0;
+                            let y = frame.head_y + 27.0 + g.sin() * 7.0;
+                            let (lx, ly) = to_local(x, y);
+                            let r = (4.8 - g.sin()) * sc;
+                            Self::draw_star(dst, draw_w, draw_h, lx, ly, r, accent, fade);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Drop for Win2dFx {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.text_dc, self.text_old_bmp);
+            DeleteObject(self.text_bmp as *mut _);
+            DeleteDC(self.text_dc);
+        }
+    }
+}
+
 /// Renders the interactive desktop ball of yarn (64x64 premultiplied BGRA) matching `Cat2D::paintYarnBall`.
 fn render_yarn_ball_bgra(dst: &mut [u8], spin: f64, red_look: bool) {
     let smoothstep = |e0: f32, e1: f32, x: f32| -> f32 {
@@ -2108,6 +2913,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             cat_engine_free(engine);
             return;
         }
+        disable_dwm_transitions(hwnd);
 
         let yarn_hwnd = CreateWindowExW(
             ex_style,
@@ -2123,12 +2929,16 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             hinst,
             std::ptr::null(),
         );
+        if !yarn_hwnd.is_null() {
+            disable_dwm_transitions(yarn_hwnd);
+        }
 
         let screen_dc = GetDC(std::ptr::null_mut());
         let (mem_dc, hbmp, old_bmp, dib_bits) =
             create_top_down_dib(screen_dc, MAX_OVERLAY_W, MAX_OVERLAY_H);
         let (yarn_dc, yarn_bmp, yarn_old_bmp, yarn_bits) =
             create_top_down_dib(screen_dc, YARN_SZ, YARN_SZ);
+        let mut fx_2d = Win2dFx::new(screen_dc);
 
         let mut hook_thread = WinHookThread::spawn();
 
@@ -2178,6 +2988,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 allow_sleep,
                 toy,
                 look_red,
+                says_text,
                 style_update,
                 cfg_dirty,
                 re_enabled,
@@ -2211,6 +3022,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                     st.allow_sleep,
                     st.toy,
                     st.look_red,
+                    st.says_text.clone(),
                     style_u,
                     cfg_d,
                     re_en,
@@ -2486,6 +3298,23 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 }
 
                 if frame_rendered {
+                    // Composite 2D FX ("MEOW!" speech bubble from Dice, Zzz, Purr hearts,
+                    // Fall dizzy stars, tap marks, and Picture/Emoji stickers) cleanly on top
+                    // of the OpenGL render before committing to DWM!
+                    if frame.is_picture != 0 || frame.fx_active != 0 {
+                        fx_2d.paint_all(
+                            engine,
+                            &frame,
+                            &current_style,
+                            &says_text,
+                            win_left,
+                            win_top,
+                            draw_w,
+                            draw_h,
+                            opacity as f32,
+                            slice,
+                        );
+                    }
                     let win_pos = POINT {
                         x: win_left,
                         y: win_top,
@@ -2603,6 +3432,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         }
 
         drop(hook_thread);
+        drop(fx_2d);
         SelectObject(yarn_dc, yarn_old_bmp);
         DeleteObject(yarn_bmp as *mut _);
         DeleteDC(yarn_dc);
