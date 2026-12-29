@@ -333,3 +333,78 @@ pub fn make_tray_bgra(style: &Style, enabled: bool, muted: bool, size: usize) ->
     }
     rgba
 }
+
+/// Generate a crisp 48x48 BGRA8 hardware cursor (hotspot at (5, 5)) combining the precision click
+/// guide dot at the top-left tip with the active companion's 36x36 avatar tucked beside it.
+/// Rendered by Windows in the hardware cursor plane strictly ON TOP of the taskbar, minimized
+/// window previews (`TaskListThumbnailWnd`), Start Menu, and elevated Task Manager.
+#[cfg(target_os = "windows")]
+pub fn make_cursor_bgra(style: &Style) -> Vec<u8> {
+    const SZ: usize = 48;
+    const AV_SZ: usize = 36;
+    const AV_OFF: usize = 11;
+
+    let mut cv = Canvas::new(SZ);
+    let avatar = render_avatar_rgba(style, AV_SZ, false, None);
+
+    // 1. Soft drop shadow beneath the mini-companion head so it pops on both light & dark previews
+    for y in 0..AV_SZ {
+        for x in 0..AV_SZ {
+            let a = avatar[(y * AV_SZ + x) * 4 + 3];
+            if a > 12 {
+                let dx = AV_OFF + x + 1;
+                let dy = AV_OFF + y + 1;
+                if dx < SZ && dy < SZ {
+                    cv.blend_pixel(dx, dy, [0, 0, 0, 95], a as f32 / 255.0);
+                }
+            }
+        }
+    }
+
+    // 2. Blit the crisp 36x36 companion avatar at (AV_OFF, AV_OFF)
+    for y in 0..AV_SZ {
+        for x in 0..AV_SZ {
+            let src = (y * AV_SZ + x) * 4;
+            let a = avatar[src + 3];
+            if a > 0 {
+                let dx = AV_OFF + x;
+                let dy = AV_OFF + y;
+                if dx < SZ && dy < SZ {
+                    cv.blend_pixel(
+                        dx,
+                        dy,
+                        [avatar[src], avatar[src + 1], avatar[src + 2], a],
+                        1.0,
+                    );
+                }
+            }
+        }
+    }
+
+    // 3. Precision click dot at hotspot (5.0, 5.0): shadow + white ring + dark center
+    let hx = 5.0f32;
+    let hy = 5.0f32;
+    for y in 0..14 {
+        for x in 0..14 {
+            let d = ((x as f32 + 0.5) - hx).hypot((y as f32 + 0.5) - hy);
+            let sh = ((6.2 - d) / 2.2).clamp(0.0, 1.0);
+            if sh > 0.0 {
+                cv.blend_pixel(x, y, [0, 0, 0, 90], sh);
+            }
+            let ring = (0.5 - (d - 4.3) / 1.1).clamp(0.0, 1.0);
+            if ring > 0.0 {
+                cv.blend_pixel(x, y, [255, 255, 255, 255], ring);
+            }
+            let inner = (0.5 - (d - 2.4) / 1.0).clamp(0.0, 1.0);
+            if inner > 0.0 {
+                cv.blend_pixel(x, y, [38, 38, 38, 250], inner);
+            }
+        }
+    }
+
+    let mut bgra = cv.rgba;
+    for chunk in bgra.chunks_exact_mut(4) {
+        chunk.swap(0, 2); // RGBA -> BGRA for Win32 DIB
+    }
+    bgra
+}

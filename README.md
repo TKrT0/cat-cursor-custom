@@ -33,7 +33,7 @@ An animated animal & superhero cursor companion built natively in **Rust** for *
 ## Download & Install
 
 ### Windows 10 / 11 (Pre-built Releases)
-Download the latest release from [**GitHub Releases**](https://github.com/TKrT0/cat-cursor-kde/releases):
+Download the latest release from [**GitHub Releases**](https://github.com/TKrT0/cat-cursor-custom/releases):
 
 - **Installer (Recommended):** `CatCursor-Setup-x64-*.exe` — zero-UAC per-user install to `%LOCALAPPDATA%\CatCursor` with optional Start with Windows tray autostart and clean uninstaller.
 - **Portable:** `CatCursor-Portable-win-x64.zip` — extract and run `cat-cursor.exe` directly.
@@ -69,8 +69,8 @@ sudo zypper install rust cargo cmake extra-cmake-modules pkgconf \
 
 #### Build & Install from Source (Linux)
 ```bash
-git clone https://github.com/TKrT0/cat-cursor-kde.git
-cd cat-cursor-kde
+git clone https://github.com/TKrT0/cat-cursor-custom.git
+cd cat-cursor-custom
 
 # Build Rust workspace, run core unit tests, and build the KWin 6 effect
 ./build.sh
@@ -146,5 +146,5 @@ See [PERFORMANCE.md](PERFORMANCE.md) for CPU/GPU optimization details, memory bu
 ## Credits & License
 
 - **Original Concept & Upstream Project:** [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor) — original character designs, procedural animation concepts, language packs, and audio assets.
-- **Cross-Platform Linux & Windows Port:** [TKrT0/cat-cursor-kde](https://github.com/TKrT0/cat-cursor-kde) — Rust core (`catcursor-core`), GPUI Atelier Studio (`catcursor-studio`), KWin 6 Wayland plugin (`kwin-effect`), and native Win32/OpenGL overlay.
+- **Cross-Platform Linux & Windows Port:** [TKrT0/cat-cursor-custom](https://github.com/TKrT0/cat-cursor-custom) — Rust core (`catcursor-core`), GPUI Atelier Studio (`catcursor-studio`), KWin 6 Wayland plugin (`kwin-effect`), and native Win32/OpenGL overlay.
 - Licensed under the **MIT License** — see [LICENSE](LICENSE).

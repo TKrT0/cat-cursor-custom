@@ -1,5 +1,6 @@
 #![cfg(target_os = "windows")]
 
+use crate::avatar::make_cursor_bgra;
 use catcursor_core::ffi::{
     cat_engine_free, cat_engine_jump, cat_engine_new, cat_engine_prims, cat_engine_set_config,
     cat_engine_set_style_json, cat_engine_sparks, cat_engine_step, cat_engine_uniforms,
@@ -7,7 +8,9 @@ use catcursor_core::ffi::{
     cat_engine_yarn_set_bounds, cat_engine_yarn_state, cat_engine_yarn_toss, CatConfig, CatEngine,
     CatFrameOut, CatMouseInput,
 };
+use catcursor_core::json::style_from_json;
 use catcursor_core::powers::Spark;
+use catcursor_core::style::Style;
 use glow::HasContext;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
@@ -19,10 +22,10 @@ use windows_sys::Win32::Foundation::{
     GetLastError, COLORREF, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EndPaint, GetDC,
-    GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, ReleaseDC, SelectObject, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
-    HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
+    BeginPaint, CreateBitmap, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
+    EndPaint, GetDC, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, ReleaseDC, SelectObject,
+    AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
+    HBITMAP, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
 };
 use windows_sys::Win32::Graphics::OpenGL::{
     wglCreateContext, wglDeleteContext, wglGetProcAddress, wglMakeCurrent, ChoosePixelFormat,
@@ -42,22 +45,23 @@ use windows_sys::Win32::UI::Shell::{
     QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateCursor, CreateWindowExW, DefWindowProcW, DestroyCursor, DestroyWindow,
-    DispatchMessageW, FindWindowW, GetAncestor, GetClassNameW, GetCursorInfo, GetCursorPos,
-    GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow, GetWindowRect, PeekMessageW,
+    CallNextHookEx, CreateCursor, CreateIconIndirect, CreateWindowExW, DefWindowProcW,
+    DestroyCursor, DestroyWindow, DispatchMessageW, FindWindowW, GetAncestor, GetClassNameW,
+    GetCursorInfo, GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow,
+    GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PeekMessageW,
     PostMessageW, PostThreadMessageW, RegisterClassW, SetSystemCursor, SetWindowPos,
     SetWindowsHookExW, ShowWindow, SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx,
     UpdateLayeredWindow, WindowFromPoint, CURSORINFO, CURSOR_SHOWING, EVENT_SYSTEM_MINIMIZEEND,
     EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GA_ROOT,
-    GW_HWNDPREV, HHOOK, HTTRANSPARENT, HWND_TOPMOST, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
-    OCR_APPSTARTING, OCR_NORMAL, PM_NOREMOVE, PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_SETCURSORS, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
-    ULW_ALPHA, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_CLOSE, WM_ENDSESSION, WM_ERASEBKGND, WM_HOTKEY,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
-    WM_MOUSEWHEEL, WM_NCHITTEST, WM_PAINT, WM_QUERYENDSESSION, WM_QUIT, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WM_SYSKEYDOWN, WM_USER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    GWL_EXSTYLE, GW_HWNDPREV, HCURSOR, HHOOK, HTTRANSPARENT, HWND_TOPMOST, ICONINFO,
+    KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, OCR_APPSTARTING, OCR_NORMAL, PM_NOREMOVE, PM_REMOVE,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_SETCURSORS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_CLOSE, WM_ENDSESSION,
+    WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
+    WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_NCHITTEST, WM_PAINT, WM_QUERYENDSESSION,
+    WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_USER, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const MAX_OVERLAY_W: i32 = 1280;
@@ -257,12 +261,14 @@ fn is_windows_shell_overlay_class(cls: &str) -> bool {
         "Shell_TrayWnd"
             | "Shell_SecondaryTrayWnd"
             | "TaskListThumbnailWnd"
+            | "ThumbnailDeviceHelperWnd"
             | "NotifyIconOverflowWindow"
             | "TopLevelWindowForOverflowXamlIsland"
             | "Xaml_WindowedPopupClass"
             | "XamlExplorerHostIslandWindow"
             | "Windows.UI.Core.CoreWindow"
             | "Windows.UI.Input.InputSite.WindowClass"
+            | "Windows.UI.Composition.DesktopWindowContentBridge"
             | "MultitaskingViewFrame"
             | "TaskManagerWindow"
             | "MSTaskSwWClass"
@@ -276,20 +282,58 @@ fn is_windows_shell_overlay_class(cls: &str) -> bool {
         || cls.starts_with("MSTask")
         || cls.starts_with("NotifyIcon")
         || cls.starts_with("TopLevelWindowForOverflow")
+        || cls.starts_with("Windows.UI.")
 }
 
-/// Checks whether the window directly underneath `pt` (e.g., Windows 10/11 taskbar,
-/// `TaskListThumbnailWnd` minimized-window preview with the `×` close button, XAML flyouts,
-/// Start Menu, or elevated Task Manager) sits in a protected Windows Shell / UIPI Z-order band
-/// above our layered overlay. Returns `true` so we immediately reveal the native hardware cursor
-/// (which Windows always renders on top of every Z-order band).
+/// Checks whether the pointer `pt` is currently over a Windows Shell / UIPI surface that lives in
+/// a protected DWM Z-order band above normal Win32 apps (Taskbar, `TaskListThumbnailWnd` app
+/// previews with the `×` close button, XAML flyouts, Start Menu, or elevated Task Manager).
+/// Combines 3 layers so it works reliably across all Windows 10 and Windows 11 builds:
+///   1. Direct `FindWindowW("TaskListThumbnailWnd")` + `IsWindowVisible` + `GetWindowRect` hit check
+///   2. Any `WS_EX_TOPMOST` window belonging to `explorer.exe` (same PID as `Shell_TrayWnd`)
+///   3. Known shell class names + 512-step `GW_HWNDPREV` fallback for other higher-band overlays.
 unsafe fn check_higher_band_under_cursor(
     hwnd: HWND,
     yarn_hwnd: HWND,
     yarn_visible: bool,
     pt: POINT,
+    explorer_pid_cache: &mut u32,
 ) -> bool {
     unsafe {
+        // Layer 1: Direct check for the Windows 10/11 taskbar thumbnail preview popup
+        static THUMB_CLS: OnceLock<Vec<u16>> = OnceLock::new();
+        static TRAY_CLS: OnceLock<Vec<u16>> = OnceLock::new();
+        let thumb_cls = THUMB_CLS.get_or_init(|| wide("TaskListThumbnailWnd"));
+        let tray_cls = TRAY_CLS.get_or_init(|| wide("Shell_TrayWnd"));
+
+        let thumb_hwnd = FindWindowW(thumb_cls.as_ptr(), std::ptr::null());
+        if !thumb_hwnd.is_null() && IsWindowVisible(thumb_hwnd) != 0 {
+            let mut tr = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if GetWindowRect(thumb_hwnd, &mut tr) != 0
+                && pt.x >= tr.left
+                && pt.x < tr.right
+                && pt.y >= tr.top
+                && pt.y < tr.bottom
+            {
+                return true;
+            }
+        }
+
+        // Refresh explorer.exe PID from Shell_TrayWnd if needed
+        if *explorer_pid_cache == 0 {
+            let tray_hwnd = FindWindowW(tray_cls.as_ptr(), std::ptr::null());
+            if !tray_hwnd.is_null() {
+                let mut pid: u32 = 0;
+                GetWindowThreadProcessId(tray_hwnd, &mut pid);
+                *explorer_pid_cache = pid;
+            }
+        }
+
         let hit = WindowFromPoint(pt);
         if hit.is_null() {
             return false;
@@ -300,6 +344,19 @@ unsafe fn check_higher_band_under_cursor(
             return false;
         }
 
+        // Layer 2: Any WS_EX_TOPMOST window owned by explorer.exe (taskbars, previews, flyouts)
+        if *explorer_pid_cache != 0 {
+            let mut target_pid: u32 = 0;
+            GetWindowThreadProcessId(target, &mut target_pid);
+            if target_pid == *explorer_pid_cache {
+                let ex = GetWindowLongW(target, GWL_EXSTYLE) as u32;
+                if (ex & WS_EX_TOPMOST) != 0 {
+                    return true;
+                }
+            }
+        }
+
+        // Layer 3: Known Windows Shell / XAML / Task Manager classes
         let mut cls_buf = [0u16; 64];
         let len_root = GetClassNameW(target, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
         let cls_root = String::from_utf16_lossy(&cls_buf[..len_root]);
@@ -312,10 +369,6 @@ unsafe fn check_higher_band_under_cursor(
         }
 
         if is_shell {
-            // Protected Windows shell surfaces (Taskbar, TaskListThumbnailWnd previews, XAML
-            // flyouts, Start Menu, Task Manager) render in DWM ZBID_IMMERSIVE / ZBID_UIACCESS
-            // bands above normal Win32 apps — always reveal the hardware cursor so buttons like
-            // the preview `×` close button are 100% visible and easy to click.
             return true;
         }
 
@@ -789,31 +842,109 @@ impl Drop for WinHookThread {
 }
 
 // ============================================================================
-// Safe System Cursor Hiding Guard (always restores cursors on exit / disable)
+// Safe System Cursor Guard (Native / Transparent / 48x48 Hardware Mini-Cat)
 // ============================================================================
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WinCursorMode {
+    Native,
+    Hidden(i32),
+    MiniCat(i32, u64), // (hide_mode, style_rev)
+}
+
+unsafe fn create_hcursor_from_bgra(bgra: &[u8], size: i32, hot_x: u32, hot_y: u32) -> HCURSOR {
+    unsafe {
+        let screen_dc = GetDC(std::ptr::null_mut());
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size,
+                biHeight: -size, // top-down DIB
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: 0,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [std::mem::zeroed(); 1],
+        };
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let color_bmp: HBITMAP = CreateDIBSection(
+            screen_dc,
+            &bmi,
+            DIB_RGB_COLORS,
+            &mut bits,
+            std::ptr::null_mut(),
+            0,
+        );
+        if !bits.is_null() {
+            std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits as *mut u8, bgra.len());
+        }
+        let mask_len = ((size as usize * size as usize) + 7) / 8;
+        let mask_zeros = vec![0u8; mask_len];
+        let mask_bmp: HBITMAP =
+            CreateBitmap(size, size, 1, 1, mask_zeros.as_ptr() as *const core::ffi::c_void);
+        let ii = ICONINFO {
+            fIcon: 0, // Cursor (uses xHotspot / yHotspot)
+            xHotspot: hot_x,
+            yHotspot: hot_y,
+            hbmMask: mask_bmp,
+            hbmColor: color_bmp,
+        };
+        let hcur = CreateIconIndirect(&ii) as HCURSOR;
+        DeleteObject(color_bmp as *mut _);
+        DeleteObject(mask_bmp as *mut _);
+        ReleaseDC(std::ptr::null_mut(), screen_dc);
+        hcur
+    }
+}
+
 struct SystemCursorGuard {
-    hidden_mode: i32,
+    mode: WinCursorMode,
 }
 
 impl SystemCursorGuard {
     fn new() -> Self {
-        Self { hidden_mode: 0 }
+        Self {
+            mode: WinCursorMode::Native,
+        }
     }
 
-    fn sync(&mut self, should_hide_mode: i32) {
-        if self.hidden_mode == should_hide_mode {
+    fn is_hidden(&self) -> bool {
+        matches!(self.mode, WinCursorMode::Hidden(_))
+    }
+
+    fn is_mini_cat(&self) -> bool {
+        matches!(self.mode, WinCursorMode::MiniCat(_, _))
+    }
+
+    fn sync(&mut self, want: WinCursorMode, style: &Style) {
+        if self.mode == want {
             return;
         }
-        if self.hidden_mode != 0 {
+        let prev_level = match self.mode {
+            WinCursorMode::Native => 0,
+            WinCursorMode::Hidden(m) | WinCursorMode::MiniCat(m, _) => m,
+        };
+        let next_level = match want {
+            WinCursorMode::Native => 0,
+            WinCursorMode::Hidden(m) | WinCursorMode::MiniCat(m, _) => m,
+        };
+        // Only call SPI_SETCURSORS when returning to Native or dropping OCR_APPSTARTING (2 -> 1);
+        // switching directly between Hidden <-> MiniCat replaces OCR_NORMAL atomically with 0 flicker!
+        if next_level == 0 || (prev_level >= 2 && next_level < 2) {
             Self::restore_all();
         }
-        if should_hide_mode > 0 {
-            unsafe {
+        match want {
+            WinCursorMode::Native => {}
+            WinCursorMode::Hidden(m) => unsafe {
                 let and_mask = [0xFFu8; 128];
                 let xor_mask = [0x00u8; 128];
                 let hinst = GetModuleHandleW(std::ptr::null());
-                let ids: &[u32] = if should_hide_mode >= 2 {
+                let ids: &[u32] = if m >= 2 {
                     &[OCR_NORMAL, OCR_APPSTARTING]
                 } else {
                     &[OCR_NORMAL]
@@ -828,15 +959,27 @@ impl SystemCursorGuard {
                         and_mask.as_ptr() as *const core::ffi::c_void,
                         xor_mask.as_ptr() as *const core::ffi::c_void,
                     );
-                    if !cur.is_null() {
-                        if SetSystemCursor(cur, id) == 0 {
-                            DestroyCursor(cur);
-                        }
+                    if !cur.is_null() && SetSystemCursor(cur, id) == 0 {
+                        DestroyCursor(cur);
                     }
                 }
-            }
+            },
+            WinCursorMode::MiniCat(m, _) => unsafe {
+                let bgra = make_cursor_bgra(style);
+                let ids: &[u32] = if m >= 2 {
+                    &[OCR_NORMAL, OCR_APPSTARTING]
+                } else {
+                    &[OCR_NORMAL]
+                };
+                for &id in ids {
+                    let cur = create_hcursor_from_bgra(&bgra, 48, 5, 5);
+                    if !cur.is_null() && SetSystemCursor(cur, id) == 0 {
+                        DestroyCursor(cur);
+                    }
+                }
+            },
         }
-        self.hidden_mode = should_hide_mode;
+        self.mode = want;
     }
 
     fn restore_all() {
@@ -848,9 +991,9 @@ impl SystemCursorGuard {
 
 impl Drop for SystemCursorGuard {
     fn drop(&mut self) {
-        if self.hidden_mode != 0 {
+        if self.mode != WinCursorMode::Native {
             Self::restore_all();
-            self.hidden_mode = 0;
+            self.mode = WinCursorMode::Native;
         }
     }
 }
@@ -1996,6 +2139,9 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         let mut last_band_check = Instant::now() - Duration::from_secs(1);
         let mut last_gl_retry = Instant::now() - Duration::from_secs(2);
         let mut hide_pending_since: Option<Instant> = None;
+        let mut explorer_pid_cache: u32 = 0;
+        let mut current_style = Style::default();
+        let mut style_rev: u64 = 1;
         let mut suppressed = false;
         let mut occluded_by_higher_band = false;
         let mut was_active = false;
@@ -2081,6 +2227,10 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             GetCursorPos(&mut pt);
 
             if let Some(json) = style_update {
+                if let Some(parsed) = style_from_json(&json) {
+                    current_style = parsed;
+                    style_rev = style_rev.wrapping_add(1);
+                }
                 if let Ok(cstr) = CString::new(json) {
                     cat_engine_set_style_json(engine, cstr.as_ptr());
                 }
@@ -2136,36 +2286,52 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 && now_check.duration_since(last_band_check) >= Duration::from_millis(30)
             {
                 last_band_check = now_check;
-                occluded_by_higher_band =
-                    check_higher_band_under_cursor(hwnd, yarn_hwnd, yarn_visible, pt);
+                occluded_by_higher_band = check_higher_band_under_cursor(
+                    hwnd,
+                    yarn_hwnd,
+                    yarn_visible,
+                    pt,
+                    &mut explorer_pid_cache,
+                );
             } else if !active_now {
                 occluded_by_higher_band = false;
             }
 
-            // Whenever Windows DWM places a higher-Z-band surface (taskbar thumbnail preview
-            // `TaskListThumbnailWnd`, XAML taskbar, Start menu, or elevated Task Manager) above
-            // our overlay under the cursor, reveal the native hardware cursor IMMEDIATELY (0ms).
-            // When returning to hidden mode, apply 140ms hysteresis so game loading screens or
-            // brief taskbar grazes don't thrash SPI_SETCURSORS.
-            let want_hide_mode = if active_now && !occluded_by_higher_band {
-                hide_mode
+            // Cursor strategy:
+            // - OFF / suppressed (Steam games) / "Keep cursor" -> Native Windows cursor (0ms)
+            // - Over Windows Taskbar, App Previews (`TaskListThumbnailWnd`), Start Menu, or Task
+            //   Manager -> 48x48 hardware Mini-Cat + click dot cursor (renders ON TOP of EVERY DWM
+            //   Z-order band, including preview `×` close buttons!) with 0ms switch delay.
+            // - Normal desktop/apps -> Hidden arrow + full 60 FPS OpenGL companion (140ms hysteresis
+            //   when re-hiding after games/previews to prevent SPI_SETCURSORS flicker).
+            let want_cursor = if !active_now || hide_mode <= 0 {
+                WinCursorMode::Native
+            } else if occluded_by_higher_band {
+                WinCursorMode::MiniCat(hide_mode, style_rev)
             } else {
-                0
+                WinCursorMode::Hidden(hide_mode)
             };
-            if want_hide_mode == 0 {
-                hide_pending_since = None;
-                cursor_guard.sync(0);
-            } else if cursor_guard.hidden_mode == want_hide_mode {
-                hide_pending_since = None;
-            } else if cursor_guard.hidden_mode == 0 {
-                let since = *hide_pending_since.get_or_insert(now_check);
-                if now_check.duration_since(since) >= Duration::from_millis(140) {
-                    cursor_guard.sync(want_hide_mode);
+
+            match want_cursor {
+                WinCursorMode::Native | WinCursorMode::MiniCat(_, _) => {
                     hide_pending_since = None;
+                    cursor_guard.sync(want_cursor, &current_style);
                 }
-            } else {
-                hide_pending_since = None;
-                cursor_guard.sync(want_hide_mode);
+                WinCursorMode::Hidden(_) => {
+                    if cursor_guard.mode == want_cursor {
+                        hide_pending_since = None;
+                    } else if cursor_guard.mode == WinCursorMode::Native {
+                        let since = *hide_pending_since.get_or_insert(now_check);
+                        if now_check.duration_since(since) >= Duration::from_millis(140) {
+                            cursor_guard.sync(want_cursor, &current_style);
+                            hide_pending_since = None;
+                        }
+                    } else {
+                        // Leaving MiniCat back to desktop -> immediate smooth handoff to 60 FPS overlay
+                        hide_pending_since = None;
+                        cursor_guard.sync(want_cursor, &current_style);
+                    }
+                }
             }
 
             if !active_now {
@@ -2267,15 +2433,18 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             // Update companion layered window (ALWAYS UpdateLayeredWindow BEFORE ShowWindow!)
             // Dynamically sizes the layered window around `catRect ∪ spark_bounds ∪ dotRect` so
             // long superhero trails flow freely across the screen without clipping while idle
-            // frames only transfer a tiny ~190x180 box.
-            let want_body_visible = frame.alpha > 0.005 || frame.spark_count > 0;
+            // frames only transfer a tiny ~190x180 box. When the 48x48 hardware Mini-Cat cursor
+            // is active over the taskbar/app preview, hide the background overlay cleanly so no
+            // half-clipped duplicate peeks out from behind the preview edge.
+            let want_body_visible =
+                !cursor_guard.is_mini_cat() && (frame.alpha > 0.005 || frame.spark_count > 0);
             let mut rendered_ok = false;
             if want_body_visible && !dib_bits.is_null() {
                 let slice = std::slice::from_raw_parts_mut(
                     dib_bits as *mut u8,
                     (MAX_OVERLAY_W * MAX_OVERLAY_H * 4) as usize,
                 );
-                let draw_dot = frame.show_dot != 0 && cursor_guard.hidden_mode > 0;
+                let draw_dot = frame.show_dot != 0 && cursor_guard.is_hidden();
                 let (win_left, win_top, draw_w, draw_h) =
                     compute_overlay_rect(&frame, pt.x as f64, pt.y as f64, draw_dot);
 

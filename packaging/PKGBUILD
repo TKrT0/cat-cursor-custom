@@ -1,10 +1,10 @@
 # Maintainer: TKrT0
 pkgname=cat-cursor-kde
-pkgver=0.5.6
+pkgver=0.5.7
 pkgrel=1
 pkgdesc="Animated animal & superhero cursor companion for KDE Plasma 6 Wayland (Rust core + KWin 6 effect + GPUI Studio)"
 arch=('x86_64' 'aarch64')
-url="https://github.com/TKrT0/cat-cursor-kde"
+url="https://github.com/TKrT0/cat-cursor-custom"
 license=('MIT')
 depends=('kwin' 'libpulse' 'libepoxy' 'vulkan-icd-loader' 'wayland')
 makedepends=('rust' 'cargo' 'cmake' 'extra-cmake-modules' 'pkgconf' 'librsvg')
