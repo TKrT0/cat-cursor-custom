@@ -43,20 +43,20 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateCursor, CreateWindowExW, DefWindowProcW, DestroyCursor, DestroyWindow,
-    DispatchMessageW, FindWindowW, GetClassNameW, GetCursorInfo, GetCursorPos,
+    DispatchMessageW, FindWindowW, GetAncestor, GetClassNameW, GetCursorInfo, GetCursorPos,
     GetForegroundWindow, GetSystemMetrics, GetWindow, GetWindowRect, PeekMessageW, PostMessageW,
     RegisterClassW, SetSystemCursor, SetWindowPos, SetWindowsHookExW, ShowWindow,
-    SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx, UpdateLayeredWindow, CURSORINFO,
-    CURSOR_SHOWING, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-    EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GW_HWNDPREV, HHOOK, HTTRANSPARENT,
-    HWND_TOPMOST, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, OCR_APPSTARTING, OCR_NORMAL, PM_REMOVE,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_SETCURSORS,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_ERASEBKGND, WM_HOTKEY,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
-    WM_MOUSEWHEEL, WM_NCHITTEST, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
-    WM_USER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx, UpdateLayeredWindow,
+    WindowFromPoint, CURSORINFO, CURSOR_SHOWING, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GA_ROOT,
+    GW_HWNDPREV, HHOOK, HTTRANSPARENT, HWND_TOPMOST, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+    OCR_APPSTARTING, OCR_NORMAL, PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_SETCURSORS, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
+    ULW_ALPHA, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_NCHITTEST,
+    WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_USER, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const OVERLAY_W: i32 = 512;
@@ -126,6 +126,83 @@ pub fn drain_thread_quit_messages() {
     }
 }
 
+/// Returns `true` if `target` sits above `overlay_hwnd` in the Win32 Z-order.
+unsafe fn is_window_above_overlay(overlay_hwnd: HWND, target: HWND) -> bool {
+    if target.is_null() || target == overlay_hwnd {
+        return false;
+    }
+    unsafe {
+        let mut cur = GetWindow(overlay_hwnd, GW_HWNDPREV);
+        for _ in 0..48 {
+            if cur.is_null() {
+                return false;
+            }
+            if cur == target {
+                return true;
+            }
+            cur = GetWindow(cur, GW_HWNDPREV);
+        }
+    }
+    false
+}
+
+/// Checks whether the window directly underneath `pt` (e.g., Windows 11 XAML taskbar,
+/// `TaskListThumbnailWnd` minimized-window preview with the `×` close button, Start Menu,
+/// or elevated Task Manager) sits in a higher OS Z-order band above our layered overlay.
+/// First tries to raise our overlay; if DWM keeps that shell/UIPI window on top, returns `true`
+/// so we immediately reveal the native hardware cursor (which renders above every Z-order band).
+unsafe fn check_higher_band_under_cursor(
+    hwnd: HWND,
+    yarn_hwnd: HWND,
+    yarn_visible: bool,
+    pt: POINT,
+) -> bool {
+    unsafe {
+        let hit = WindowFromPoint(pt);
+        if hit.is_null() {
+            return false;
+        }
+        let root = GetAncestor(hit, GA_ROOT);
+        let target = if root.is_null() { hit } else { root };
+        if target == hwnd || target == yarn_hwnd {
+            return false;
+        }
+
+        let mut cls_buf = [0u16; 64];
+        let len = GetClassNameW(target, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
+        let cls_name = String::from_utf16_lossy(&cls_buf[..len]);
+        let is_shell_band = matches!(
+            cls_name.as_str(),
+            "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "TaskListThumbnailWnd"
+                | "NotifyIconOverflowWindow"
+                | "TopLevelWindowForOverflowXamlIsland"
+                | "Xaml_WindowedPopupClass"
+                | "Windows.UI.Core.CoreWindow"
+                | "MultitaskingViewFrame"
+                | "TaskManagerWindow"
+                | "MSTaskSwWClass"
+                | "MSTaskListWClass"
+        );
+
+        let above_before = is_window_above_overlay(hwnd, target);
+        if !above_before && !is_shell_band {
+            return false;
+        }
+
+        // Try raising our overlay (succeeds on Windows 10 classic taskbar / normal topmost popups)
+        if cls_name != "TaskManagerWindow" {
+            keep_overlay_topmost(hwnd, yarn_hwnd, yarn_visible, true);
+        }
+
+        // If Windows DWM Z-order bands (ZBID_IMMERSIVE / ZBID_UIACCESS / UIPI) still keep the
+        // taskbar, thumbnail preview, or elevated window above our overlay, reveal the native
+        // hardware cursor so the user can always see where they are clicking (e.g. preview `×`).
+        is_window_above_overlay(hwnd, target)
+    }
+}
+
 /// Raises our click-through layered overlay above the Windows taskbar (`Shell_TrayWnd`),
 /// taskbar thumbnail previews (`TaskListThumbnailWnd`), popups, and all normal windows without
 /// stealing focus or fighting elevated UIPI windows.
@@ -133,7 +210,7 @@ unsafe fn keep_overlay_topmost(hwnd: HWND, yarn_hwnd: HWND, yarn_visible: bool, 
     unsafe {
         if !force {
             let above = GetWindow(hwnd, GW_HWNDPREV);
-            if above.is_null() || above == yarn_hwnd {
+            if above.is_null() {
                 return;
             }
             let mut cls_buf = [0u16; 64];
@@ -1655,8 +1732,10 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         let mut last_tick = Instant::now();
         let mut last_suppress_check = Instant::now() - Duration::from_secs(1);
         let mut last_topmost_check = Instant::now() - Duration::from_secs(1);
+        let mut last_band_check = Instant::now() - Duration::from_secs(1);
         let mut last_gl_retry = Instant::now() - Duration::from_secs(2);
         let mut suppressed = false;
+        let mut occluded_by_higher_band = false;
         let mut was_active = false;
         let mut visible = false;
         let mut yarn_visible = false;
@@ -1787,7 +1866,27 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             }
 
             let active_now = enabled && !suppressed;
-            cursor_guard.sync(if active_now { hide_mode } else { 0 });
+            if active_now
+                && visible
+                && now_check.duration_since(last_band_check) >= Duration::from_millis(40)
+            {
+                last_band_check = now_check;
+                occluded_by_higher_band =
+                    check_higher_band_under_cursor(hwnd, yarn_hwnd, yarn_visible, pt);
+            } else if !active_now {
+                occluded_by_higher_band = false;
+            }
+
+            // Whenever Windows DWM places a higher-Z-band surface (taskbar thumbnail preview
+            // `TaskListThumbnailWnd`, XAML taskbar, Start menu, or elevated Task Manager) above
+            // our overlay under the cursor, reveal the native hardware cursor immediately so the
+            // user can always see & click buttons like the preview `×` close button!
+            let effective_hide_mode = if active_now && !occluded_by_higher_band {
+                hide_mode
+            } else {
+                0
+            };
+            cursor_guard.sync(effective_hide_mode);
 
             if !active_now {
                 was_active = false;
@@ -1895,7 +1994,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 let center_y = frame.quad_top + frame.quad_height * 0.5;
                 let win_left = (center_x - OVERLAY_W as f64 * 0.5).round() as i32;
                 let win_top = (center_y - OVERLAY_H as f64 * 0.5).round() as i32;
-                let draw_dot = frame.show_dot != 0 && hide_mode > 0;
+                let draw_dot = frame.show_dot != 0 && effective_hide_mode > 0;
 
                 // If WGL context became invalid (e.g., after Studio WGL teardown on some drivers),
                 // recreate it immediately once so the companion never vanishes.

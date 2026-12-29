@@ -1852,26 +1852,26 @@ impl CatStudioView {
     }
 
     fn render_drag_spacer(is_maximized: bool) -> Div {
-        let top_gap = if is_maximized { px(0.0) } else { px(5.0) };
+        let top_gap = if is_maximized { px(0.0) } else { px(6.0) };
+        let inner = div()
+            .flex_1()
+            .h_full()
+            .window_control_area(WindowControlArea::Drag);
+        #[cfg(not(target_os = "windows"))]
+        let inner = inner.on_mouse_down(MouseButton::Left, |ev, window, _| {
+            if ev.click_count >= 2 {
+                window.zoom_window();
+            } else {
+                window.start_window_move();
+            }
+        });
         div()
             .flex_1()
             .min_w(px(16.0))
             .h_full()
             .pt(top_gap)
             .flex()
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .window_control_area(WindowControlArea::Drag)
-                    .on_mouse_down(MouseButton::Left, |ev, window, _| {
-                        if ev.click_count >= 2 {
-                            window.zoom_window();
-                        } else {
-                            window.start_window_move();
-                        }
-                    }),
-            )
+            .child(inner)
     }
 }
 
@@ -1977,44 +1977,44 @@ impl Render for CatStudioView {
             .items_center()
             .gap(px(8.0))
             .flex_shrink_0()
-            .child(
+            .child({
+                let brand_drag = div()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .window_control_area(WindowControlArea::Drag)
+                    .child(
+                        img(brand_avatar)
+                            .size(px(18.0))
+                            .rounded(px(4.0))
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.text_primary)
+                            .whitespace_nowrap()
+                            .flex_shrink_0()
+                            .child("Cat Cursor"),
+                    );
+                #[cfg(not(target_os = "windows"))]
+                let brand_drag = brand_drag.on_mouse_down(MouseButton::Left, |ev, window, _| {
+                    if ev.click_count >= 2 {
+                        window.zoom_window();
+                    } else {
+                        window.start_window_move();
+                    }
+                });
                 div()
                     .h_full()
-                    .pt(if is_maximized { px(0.0) } else { px(5.0) })
+                    .pt(if is_maximized { px(0.0) } else { px(6.0) })
                     .flex()
                     .items_center()
                     .flex_shrink_0()
-                    .child(
-                        div()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .window_control_area(WindowControlArea::Drag)
-                            .on_mouse_down(MouseButton::Left, |ev, window, _| {
-                                if ev.click_count >= 2 {
-                                    window.zoom_window();
-                                } else {
-                                    window.start_window_move();
-                                }
-                            })
-                            .child(
-                                img(brand_avatar)
-                                    .size(px(18.0))
-                                    .rounded(px(4.0))
-                                    .flex_shrink_0(),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(t.text_primary)
-                                    .whitespace_nowrap()
-                                    .flex_shrink_0()
-                                    .child("Cat Cursor"),
-                            ),
-                    ),
-            )
+                    .child(brand_drag)
+            })
             // Live interactive power status pill
             .child(
                 div()
@@ -3219,18 +3219,15 @@ impl Render for CatStudioView {
 
         // =====================================================================
         // OUTER CSD SHELL
+        // IMPORTANT (Windows GPUI 0.2.2): Do NOT attach `.track_focus(...)` or
+        // `.on_mouse_down(...)` on the outer shell wrapping the titlebar!
+        // GPUI's built-in `track_focus` mouse-down listener calls `window.prevent_default()`,
+        // which causes `WM_NCLBUTTONDOWN` (`HTCAPTION` drag and `HTTOP`/`HTLEFT`/... resize)
+        // to return `Some(0)` and skip `DefWindowProcW`, breaking native drag & resize.
+        // Putting `.track_focus(...)` on the main body below the titlebar keeps all keyboard
+        // shortcuts working while letting Windows handle drag, Aero Snap, and 8-edge resize.
         // =====================================================================
         div()
-            .track_focus(&self.focus_handle)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    window.focus(&this.focus_handle);
-                    if this.active_text.is_some() && !this.palette_open {
-                        this.commit_text_edit(cx);
-                    }
-                }),
-            )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                 let Some(drag) = this.active_drag else {
                     return;
@@ -3330,6 +3327,16 @@ impl Render for CatStudioView {
             .child(titlebar)
             .child(
                 div()
+                    .track_focus(&self.focus_handle)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            window.focus(&this.focus_handle);
+                            if this.active_text.is_some() && !this.palette_open {
+                                this.commit_text_edit(cx);
+                            }
+                        }),
+                    )
                     .flex_1()
                     .w_full()
                     .flex()
