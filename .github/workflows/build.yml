@@ -1,4 +1,4 @@
-name: Build & Package (Linux + Windows)
+name: Build & Release (Linux + Windows)
 
 on:
   push:
@@ -7,6 +7,9 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   core-tests:
@@ -52,3 +55,40 @@ jobs:
           path: |
             dist/CatCursor-Setup-x64-*.exe
             dist/CatCursor-Portable-win-x64.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [core-tests, windows-build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: cat-cursor-windows-x64
+          path: release-assets
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Cat Cursor ${{ github.ref_name }}"
+          generate_release_notes: true
+          body: |
+            ### Windows 10 & 11 (x64)
+            - **Installer (recommended, no admin required):** download `CatCursor-Setup-x64-*.exe` and run it.
+            - **Portable:** download `CatCursor-Portable-win-x64.zip`, extract, and launch `cat-cursor.exe`.
+            - *Note:* If Windows SmartScreen appears on first launch, click **More info -> Run anyway** (*Más información -> Ejecutar de todas formas*).
+            - Automatically hides and restores the native cursor in fullscreen games, fullscreen videos, and lock screen.
+            - Automatically imports custom styles and community language packs from `brocketdesign/cat-cursor` if installed.
+
+            ### Linux (KDE Plasma 6 / Wayland)
+            Build and install natively from source or via `packaging/PKGBUILD`:
+            ```bash
+            ./build.sh --install
+            ```
+          files: |
+            release-assets/CatCursor-Setup-x64-*.exe
+            release-assets/CatCursor-Portable-win-x64.zip
+            release-assets/SHA256SUMS.txt
