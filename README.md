@@ -138,6 +138,8 @@ Global Wayland shortcut: **`Ctrl + Alt + Shift + C`** (configurable in KDE Syste
 
 ## Architecture
 
+For a detailed breakdown of CPU/GPU optimizations, memory budgets, adaptive FPS, fullscreen game suppression, and profiling commands on both Linux and Windows, see [PERFORMANCE.md](PERFORMANCE.md).
+
 ```text
 ├── crates/catcursor-core/   # Rust FFI simulation engine (spring physics, poses, rigs, powers, yarn)
 ├── kwin-effect/             # KWin 6 C++ compositor plugin (InputEventSpy, window hooks, OpenGL/GLSL)

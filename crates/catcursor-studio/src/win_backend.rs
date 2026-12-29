@@ -1551,7 +1551,12 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 }
             }
 
-            std::thread::sleep(Duration::from_millis(16));
+            let sleep_ms = match frame.want_fps {
+                0..=15 => 66u64,
+                16..=30 => 33u64,
+                _ => 16u64,
+            };
+            std::thread::sleep(Duration::from_millis(sleep_ms));
         }
 
         if !win_hook.is_null() {

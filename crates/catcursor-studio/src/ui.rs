@@ -723,6 +723,8 @@ pub struct CatStudioView {
     hue_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
     // 60 FPS spring-interpolated switch progress [0.0..1.0]
     switch_anim: HashMap<&'static str, f32>,
+    // Tracks whether Studio window is currently focused to throttle background GPU preview
+    window_focused: Arc<std::sync::atomic::AtomicBool>,
     // Zed-style Ctrl+K command palette
     palette_open: bool,
     palette_query: String,
@@ -743,6 +745,8 @@ impl CatStudioView {
         let stage_image = stage.step_and_render(1.0 / 60.0);
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle);
+        let window_focused = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let wf_loop = window_focused.clone();
 
         let mut view = Self {
             shared,
@@ -767,16 +771,23 @@ impl CatStudioView {
             sv_bounds: Rc::new(RefCell::new(None)),
             hue_bounds: Rc::new(RefCell::new(None)),
             switch_anim: HashMap::new(),
+            window_focused,
             palette_open: false,
             palette_query: String::new(),
             palette_selected: 0,
         };
         view.rebuild_avatars();
 
+        // Adaptive Studio stage ticker: 60 FPS when focused, 20 FPS when unfocused in background
         cx.spawn(async move |this, cx| {
             loop {
+                let ms = if wf_loop.load(std::sync::atomic::Ordering::Relaxed) {
+                    16
+                } else {
+                    50
+                };
                 cx.background_executor()
-                    .timer(Duration::from_millis(16))
+                    .timer(Duration::from_millis(ms))
                     .await;
                 let ok = this.update(cx, |view, cx| {
                     view.tick_stage();
@@ -1835,6 +1846,8 @@ impl CatStudioView {
 
 impl Render for CatStudioView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.window_focused
+            .store(window.is_window_active(), std::sync::atomic::Ordering::Relaxed);
         for old in self.pending_drop_images.drain(..) {
             let _ = window.drop_image(old);
         }

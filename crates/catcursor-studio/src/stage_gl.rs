@@ -314,20 +314,23 @@ impl GlState {
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
         }
 
-        // Convert premultiplied RGBA -> straight BGRA for GPUI RenderImage
-        let mut bgra = self.readback.clone();
-        for chunk in bgra.chunks_exact_mut(4) {
-            let a = chunk[3];
-            if a > 0 && a < 255 {
-                let af = 255.0 / (a as f32);
-                let r = ((chunk[0] as f32) * af).min(255.0) as u8;
-                let g = ((chunk[1] as f32) * af).min(255.0) as u8;
-                let b = ((chunk[2] as f32) * af).min(255.0) as u8;
-                chunk[0] = b;
-                chunk[1] = g;
-                chunk[2] = r;
+        // Single-pass premultiplied RGBA -> straight BGRA for GPUI RenderImage
+        let mut bgra = vec![0u8; self.readback.len()];
+        for (src, dst) in self.readback.chunks_exact(4).zip(bgra.chunks_exact_mut(4)) {
+            let a = src[3];
+            if a == 0 {
+                // already zeroed
+            } else if a == 255 {
+                dst[0] = src[2];
+                dst[1] = src[1];
+                dst[2] = src[0];
+                dst[3] = 255;
             } else {
-                chunk.swap(0, 2);
+                let af = 255.0 / (a as f32);
+                dst[0] = ((src[2] as f32) * af).min(255.0) as u8;
+                dst[1] = ((src[1] as f32) * af).min(255.0) as u8;
+                dst[2] = ((src[0] as f32) * af).min(255.0) as u8;
+                dst[3] = a;
             }
         }
         let img = RgbaImage::from_raw(STAGE_W as u32, STAGE_H as u32, bgra)?;
@@ -717,19 +720,22 @@ impl GlState {
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
         }
 
-        let mut bgra = self.readback.clone();
-        for chunk in bgra.chunks_exact_mut(4) {
-            let a = chunk[3];
-            if a > 0 && a < 255 {
-                let af = 255.0 / (a as f32);
-                let r = ((chunk[0] as f32) * af).min(255.0) as u8;
-                let g = ((chunk[1] as f32) * af).min(255.0) as u8;
-                let b = ((chunk[2] as f32) * af).min(255.0) as u8;
-                chunk[0] = b;
-                chunk[1] = g;
-                chunk[2] = r;
+        let mut bgra = vec![0u8; self.readback.len()];
+        for (src, dst) in self.readback.chunks_exact(4).zip(bgra.chunks_exact_mut(4)) {
+            let a = src[3];
+            if a == 0 {
+                // already zeroed
+            } else if a == 255 {
+                dst[0] = src[2];
+                dst[1] = src[1];
+                dst[2] = src[0];
+                dst[3] = 255;
             } else {
-                chunk.swap(0, 2);
+                let af = 255.0 / (a as f32);
+                dst[0] = ((src[2] as f32) * af).min(255.0) as u8;
+                dst[1] = ((src[1] as f32) * af).min(255.0) as u8;
+                dst[2] = ((src[0] as f32) * af).min(255.0) as u8;
+                dst[3] = a;
             }
         }
         let img = RgbaImage::from_raw(STAGE_W as u32, STAGE_H as u32, bgra)?;
