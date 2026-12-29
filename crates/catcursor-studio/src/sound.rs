@@ -20,6 +20,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const MIX_RATE: u32 = 44_100;
+#[cfg(target_os = "linux")]
 const CHUNK_FRAMES: usize = 256;
 const MAX_VOICES: usize = 8;
 

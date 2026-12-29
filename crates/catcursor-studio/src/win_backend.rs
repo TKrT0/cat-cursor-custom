@@ -2,10 +2,11 @@
 
 use catcursor_core::ffi::{
     cat_engine_free, cat_engine_new, cat_engine_prims, cat_engine_set_config,
-    cat_engine_set_style_json, cat_engine_step, cat_engine_uniforms, cat_engine_yarn_remove,
-    cat_engine_yarn_state, cat_engine_yarn_toss, CatConfig, CatEngine, CatMouseInput,
+    cat_engine_set_style_json, cat_engine_sparks, cat_engine_step, cat_engine_uniforms,
+    cat_engine_yarn_remove, cat_engine_yarn_state, cat_engine_yarn_toss, CatConfig, CatEngine,
+    CatFrameOut, CatMouseInput,
 };
-use catcursor_core::rig::{CANVAS_H, CANVAS_W};
+use catcursor_core::powers::Spark;
 use glow::HasContext;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
@@ -48,8 +49,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-const OVERLAY_W: i32 = 384;
-const OVERLAY_H: i32 = 384;
+const OVERLAY_W: i32 = 512;
+const OVERLAY_H: i32 = 512;
+const MAX_SPARKS: usize = 512;
 const IPC_CLASS: &str = "CatCursorIPCWindow";
 const WM_IPC_ACTIVATE: u32 = WM_USER + 101;
 const WM_IPC_QUIT: u32 = WM_USER + 102;
@@ -414,9 +416,12 @@ struct OverlayGl {
     hglrc: HGLRC,
     gl: glow::Context,
     program: glow::Program,
+    spark_program: glow::Program,
+    dot_program: glow::Program,
     vao: glow::VertexArray,
     vbo: glow::Buffer,
     prims_tex: glow::Texture,
+    sparks_tex: glow::Texture,
     fbo: glow::Framebuffer,
     color_tex: glow::Texture,
     u_mvp: Option<glow::UniformLocation>,
@@ -424,7 +429,51 @@ struct OverlayGl {
     u_bounds: Option<glow::UniformLocation>,
     u_prims_tex: Option<glow::UniformLocation>,
     u_alpha: Option<glow::UniformLocation>,
+    u_spark_mvp: Option<glow::UniformLocation>,
+    u_spark_tex: Option<glow::UniformLocation>,
+    u_spark_alpha: Option<glow::UniformLocation>,
+    u_dot_mvp: Option<glow::UniformLocation>,
+    u_dot_radius: Option<glow::UniformLocation>,
+    u_dot_alpha: Option<glow::UniformLocation>,
+    spark_verts: Vec<f32>,
     readback: Vec<u8>,
+}
+
+unsafe fn compile_gl_program(
+    gl: &glow::Context,
+    vert_body: &str,
+    frag_body: &str,
+) -> Option<glow::Program> {
+    let vert_src = format!("#version 330 core\n{vert_body}");
+    let frag_src = format!("#version 330 core\n{frag_body}");
+    unsafe {
+        let vs = gl.create_shader(glow::VERTEX_SHADER).ok()?;
+        gl.shader_source(vs, &vert_src);
+        gl.compile_shader(vs);
+        if !gl.get_shader_compile_status(vs) {
+            gl.delete_shader(vs);
+            return None;
+        }
+        let fs = gl.create_shader(glow::FRAGMENT_SHADER).ok()?;
+        gl.shader_source(fs, &frag_src);
+        gl.compile_shader(fs);
+        if !gl.get_shader_compile_status(fs) {
+            gl.delete_shader(vs);
+            gl.delete_shader(fs);
+            return None;
+        }
+        let prog = gl.create_program().ok()?;
+        gl.attach_shader(prog, vs);
+        gl.attach_shader(prog, fs);
+        gl.link_program(prog);
+        gl.delete_shader(vs);
+        gl.delete_shader(fs);
+        if !gl.get_program_link_status(prog) {
+            gl.delete_program(prog);
+            return None;
+        }
+        Some(prog)
+    }
 }
 
 impl OverlayGl {
@@ -526,35 +575,21 @@ impl OverlayGl {
                 std::ptr::null()
             });
 
-            let vert_src = format!(
-                "#version 330 core\n{}",
-                include_str!("../../../shaders/cat.vert")
-            );
-            let frag_src = format!(
-                "#version 330 core\n{}",
-                include_str!("../../../shaders/cat.frag")
-            );
-            let vs = gl.create_shader(glow::VERTEX_SHADER).ok()?;
-            gl.shader_source(vs, &vert_src);
-            gl.compile_shader(vs);
-            if !gl.get_shader_compile_status(vs) {
-                return None;
-            }
-            let fs = gl.create_shader(glow::FRAGMENT_SHADER).ok()?;
-            gl.shader_source(fs, &frag_src);
-            gl.compile_shader(fs);
-            if !gl.get_shader_compile_status(fs) {
-                return None;
-            }
-            let program = gl.create_program().ok()?;
-            gl.attach_shader(program, vs);
-            gl.attach_shader(program, fs);
-            gl.link_program(program);
-            gl.delete_shader(vs);
-            gl.delete_shader(fs);
-            if !gl.get_program_link_status(program) {
-                return None;
-            }
+            let program = compile_gl_program(
+                &gl,
+                include_str!("../../../shaders/cat.vert"),
+                include_str!("../../../shaders/cat.frag"),
+            )?;
+            let spark_program = compile_gl_program(
+                &gl,
+                include_str!("../../../shaders/spark.vert"),
+                include_str!("../../../shaders/spark.frag"),
+            )?;
+            let dot_program = compile_gl_program(
+                &gl,
+                include_str!("../../../shaders/cat.vert"),
+                include_str!("../../../shaders/dot.frag"),
+            )?;
 
             let u_mvp = gl.get_uniform_location(program, "modelViewProjectionMatrix");
             let u_uniforms = gl.get_uniform_location(program, "u");
@@ -562,25 +597,18 @@ impl OverlayGl {
             let u_prims_tex = gl.get_uniform_location(program, "uPrimsTex");
             let u_alpha = gl.get_uniform_location(program, "uAlpha");
 
+            let u_spark_mvp = gl.get_uniform_location(spark_program, "modelViewProjectionMatrix");
+            let u_spark_tex = gl.get_uniform_location(spark_program, "uSparksTex");
+            let u_spark_alpha = gl.get_uniform_location(spark_program, "uAlpha");
+
+            let u_dot_mvp = gl.get_uniform_location(dot_program, "modelViewProjectionMatrix");
+            let u_dot_radius = gl.get_uniform_location(dot_program, "uRadius");
+            let u_dot_alpha = gl.get_uniform_location(dot_program, "uAlpha");
+
             let vao = gl.create_vertex_array().ok()?;
             let vbo = gl.create_buffer().ok()?;
             gl.bind_vertex_array(Some(vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
-            let fw = OVERLAY_W as f32;
-            let fh = OVERLAY_H as f32;
-            let verts: [f32; 24] = [
-                0.0, 0.0, 0.0, 0.0,
-                fw,  0.0, fw,  0.0,
-                fw,  fh,  fw,  fh,
-                0.0, 0.0, 0.0, 0.0,
-                fw,  fh,  fw,  fh,
-                0.0, fh,  0.0, fh,
-            ];
-            let vert_bytes = std::slice::from_raw_parts(
-                verts.as_ptr() as *const u8,
-                std::mem::size_of_val(&verts),
-            );
-            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, vert_bytes, glow::STATIC_DRAW);
             gl.enable_vertex_attrib_array(0);
             gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, 16, 0);
             gl.enable_vertex_attrib_array(1);
@@ -599,6 +627,24 @@ impl OverlayGl {
                 glow::RGBA32F as i32,
                 5,
                 96,
+                0,
+                glow::RGBA,
+                glow::FLOAT,
+                glow::PixelUnpackData::Slice(None),
+            );
+
+            let sparks_tex = gl.create_texture().ok()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(sparks_tex));
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA32F as i32,
+                3,
+                MAX_SPARKS as i32,
                 0,
                 glow::RGBA,
                 glow::FLOAT,
@@ -641,9 +687,12 @@ impl OverlayGl {
                 hglrc,
                 gl,
                 program,
+                spark_program,
+                dot_program,
                 vao,
                 vbo,
                 prims_tex,
+                sparks_tex,
                 fbo,
                 color_tex,
                 u_mvp,
@@ -651,18 +700,30 @@ impl OverlayGl {
                 u_bounds,
                 u_prims_tex,
                 u_alpha,
+                u_spark_mvp,
+                u_spark_tex,
+                u_spark_alpha,
+                u_dot_mvp,
+                u_dot_radius,
+                u_dot_alpha,
+                spark_verts: Vec::with_capacity(MAX_SPARKS * 24),
                 readback: vec![0u8; (OVERLAY_W * OVERLAY_H * 4) as usize],
             })
         }
     }
 
-    /// Renders the companion into premultiplied BGRA8 bytes ready for Win32 UpdateLayeredWindow.
-    fn render_to_bgra(
+    /// Renders superhero particles, companion body, and click guide dot in exact screen coordinates
+    /// into premultiplied BGRA8 bytes ready for Win32 UpdateLayeredWindow.
+    #[allow(clippy::too_many_arguments)]
+    fn render_frame(
         &mut self,
         engine: *const CatEngine,
-        bounds: [f32; 4],
-        prim_count: u32,
-        scale_factor: f32,
+        frame: &CatFrameOut,
+        win_left: f32,
+        win_top: f32,
+        mouse_x: f32,
+        mouse_y: f32,
+        draw_dot: bool,
         opacity: f32,
         dst_bgra: &mut [u8],
     ) -> bool {
@@ -670,17 +731,6 @@ impl OverlayGl {
             if wglMakeCurrent(self.dummy_hdc, self.hglrc) == 0 {
                 return false;
             }
-            let u_ptr = cat_engine_uniforms(engine);
-            let p_ptr = cat_engine_prims(engine);
-            if u_ptr.is_null() || p_ptr.is_null() || prim_count == 0 {
-                dst_bgra.fill(0);
-                return true;
-            }
-            let mut u = *u_ptr;
-            let base_scale = (OVERLAY_W as f32 / CANVAS_W).min(OVERLAY_H as f32 / CANVAS_H);
-            u.view[0] = base_scale * scale_factor.clamp(0.25, 1.8);
-            u.view[1] = OVERLAY_H as f32;
-
             let gl = &self.gl;
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
             gl.viewport(0, 0, OVERLAY_W, OVERLAY_H);
@@ -689,51 +739,208 @@ impl OverlayGl {
             gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
 
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(self.prims_tex));
-            let count = (prim_count as i32).min(96);
-            let prim_bytes = std::slice::from_raw_parts(
-                p_ptr as *const u8,
-                (count as usize) * std::mem::size_of::<catcursor_core::rig::Prim>(),
-            );
-            gl.tex_sub_image_2d(
-                glow::TEXTURE_2D,
-                0,
-                0,
-                0,
-                5,
-                count,
-                glow::RGBA,
-                glow::FLOAT,
-                glow::PixelUnpackData::Slice(Some(prim_bytes)),
-            );
-
-            gl.use_program(Some(self.program));
             let fw = OVERLAY_W as f32;
             let fh = OVERLAY_H as f32;
+            // Ortho mapping screen coords [win_left..win_left+fw] -> [-1..+1],
+            // [win_top..win_top+fh] -> [-1..+1] so glReadPixels row 0 is win_top (zero Y-flip).
             let mvp: [f32; 16] = [
-                2.0 / fw, 0.0,      0.0, 0.0,
-                0.0,      2.0 / fh, 0.0, 0.0,
-                0.0,      0.0,     -1.0, 0.0,
-               -1.0,     -1.0,      0.0, 1.0,
+                2.0 / fw,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                2.0 / fh,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                -1.0,
+                0.0,
+                -(2.0 * win_left + fw) / fw,
+                -(2.0 * win_top + fh) / fh,
+                0.0,
+                1.0,
             ];
-            gl.uniform_matrix_4_f32_slice(self.u_mvp.as_ref(), false, &mvp);
-            let u_floats = std::slice::from_raw_parts(&u.view[0] as *const f32, 64);
-            gl.uniform_4_f32_slice(self.u_uniforms.as_ref(), u_floats);
-            gl.uniform_4_f32(
-                self.u_bounds.as_ref(),
-                bounds[0],
-                bounds[1],
-                bounds[2],
-                bounds[3],
-            );
-            gl.uniform_1_i32(self.u_prims_tex.as_ref(), 0);
-            gl.uniform_1_f32(self.u_alpha.as_ref(), opacity.clamp(0.05, 1.0));
+            let alpha = (frame.alpha * opacity).clamp(0.0, 1.0);
 
             gl.bind_vertex_array(Some(self.vao));
-            gl.draw_arrays(glow::TRIANGLES, 0, 6);
-            gl.bind_vertex_array(None);
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vbo));
 
+            // 1. Batched superhero particle sparks (lightning, fire, ice, quake, shadow, stars)
+            if frame.spark_count > 0 && alpha > 0.005 {
+                let s_ptr = cat_engine_sparks(engine);
+                let count = (frame.spark_count as usize).min(MAX_SPARKS);
+                if !s_ptr.is_null() && count > 0 {
+                    let sparks = std::slice::from_raw_parts(s_ptr, count);
+                    let spark_bytes = std::slice::from_raw_parts(
+                        s_ptr as *const u8,
+                        count * std::mem::size_of::<Spark>(),
+                    );
+                    gl.active_texture(glow::TEXTURE0);
+                    gl.bind_texture(glow::TEXTURE_2D, Some(self.sparks_tex));
+                    gl.tex_sub_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        0,
+                        0,
+                        3,
+                        count as i32,
+                        glow::RGBA,
+                        glow::FLOAT,
+                        glow::PixelUnpackData::Slice(Some(spark_bytes)),
+                    );
+
+                    self.spark_verts.clear();
+                    for (i, sp) in sparks.iter().enumerate() {
+                        let (ax, ay, bx, by) = (sp.ab[0], sp.ab[1], sp.ab[2], sp.ab[3]);
+                        let mut dx = bx - ax;
+                        let mut dy = by - ay;
+                        let len = dx.hypot(dy);
+                        if len > 0.001 {
+                            dx /= len;
+                            dy /= len;
+                        } else {
+                            dx = 1.0;
+                            dy = 0.0;
+                        }
+                        let r = sp.shape[0].max(sp.shape[1]);
+                        let pad = if sp.shape[2] < 0.5 {
+                            r * 4.0 + 3.0
+                        } else {
+                            r * 1.5 + 2.0
+                        };
+                        let nx = -dy;
+                        let ny = dx;
+                        let idx_f = i as f32;
+
+                        let corner = |cx: f32, cy: f32| -> (f32, f32) {
+                            let base_x = if cx > 0.0 { bx } else { ax };
+                            let base_y = if cx > 0.0 { by } else { ay };
+                            (
+                                base_x + dx * cx * pad + nx * cy * pad,
+                                base_y + dy * cx * pad + ny * cy * pad,
+                            )
+                        };
+                        let p0 = corner(-1.0, -1.0);
+                        let p1 = corner(1.0, -1.0);
+                        let p2 = corner(1.0, 1.0);
+                        let p3 = corner(-1.0, 1.0);
+                        self.spark_verts.extend_from_slice(&[
+                            p0.0, p0.1, idx_f, 0.0,
+                            p1.0, p1.1, idx_f, 0.0,
+                            p2.0, p2.1, idx_f, 0.0,
+                            p0.0, p0.1, idx_f, 0.0,
+                            p2.0, p2.1, idx_f, 0.0,
+                            p3.0, p3.1, idx_f, 0.0,
+                        ]);
+                    }
+
+                    let vbytes = std::slice::from_raw_parts(
+                        self.spark_verts.as_ptr() as *const u8,
+                        self.spark_verts.len() * std::mem::size_of::<f32>(),
+                    );
+                    gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, vbytes, glow::STREAM_DRAW);
+                    gl.use_program(Some(self.spark_program));
+                    gl.uniform_matrix_4_f32_slice(self.u_spark_mvp.as_ref(), false, &mvp);
+                    gl.uniform_1_i32(self.u_spark_tex.as_ref(), 0);
+                    gl.uniform_1_f32(self.u_spark_alpha.as_ref(), alpha);
+                    gl.draw_arrays(glow::TRIANGLES, 0, (count * 6) as i32);
+                }
+            }
+
+            // 2. Companion character SDF body at exact KWin screen quad
+            if frame.prim_count > 0 && alpha > 0.005 {
+                let u_ptr = cat_engine_uniforms(engine);
+                let p_ptr = cat_engine_prims(engine);
+                if !u_ptr.is_null() && !p_ptr.is_null() {
+                    let mut u = *u_ptr;
+                    let qw = frame.quad_width as f32;
+                    let qh = frame.quad_height as f32;
+                    u.view[0] = frame.scale;
+                    u.view[1] = qh;
+
+                    gl.active_texture(glow::TEXTURE0);
+                    gl.bind_texture(glow::TEXTURE_2D, Some(self.prims_tex));
+                    let count = (frame.prim_count as i32).min(96);
+                    let prim_bytes = std::slice::from_raw_parts(
+                        p_ptr as *const u8,
+                        (count as usize) * std::mem::size_of::<catcursor_core::rig::Prim>(),
+                    );
+                    gl.tex_sub_image_2d(
+                        glow::TEXTURE_2D,
+                        0,
+                        0,
+                        0,
+                        5,
+                        count,
+                        glow::RGBA,
+                        glow::FLOAT,
+                        glow::PixelUnpackData::Slice(Some(prim_bytes)),
+                    );
+
+                    let l = frame.quad_left as f32;
+                    let t = frame.quad_top as f32;
+                    let r = l + qw;
+                    let b = t + qh;
+                    let cat_verts: [f32; 24] = [
+                        l, t, 0.0, 0.0,
+                        r, t, qw,  0.0,
+                        r, b, qw,  qh,
+                        l, t, 0.0, 0.0,
+                        r, b, qw,  qh,
+                        l, b, 0.0, qh,
+                    ];
+                    let cbytes = std::slice::from_raw_parts(
+                        cat_verts.as_ptr() as *const u8,
+                        std::mem::size_of_val(&cat_verts),
+                    );
+                    gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, cbytes, glow::STREAM_DRAW);
+
+                    gl.use_program(Some(self.program));
+                    gl.uniform_matrix_4_f32_slice(self.u_mvp.as_ref(), false, &mvp);
+                    let u_floats = std::slice::from_raw_parts(&u.view[0] as *const f32, 64);
+                    gl.uniform_4_f32_slice(self.u_uniforms.as_ref(), u_floats);
+                    gl.uniform_4_f32(
+                        self.u_bounds.as_ref(),
+                        frame.canvas_bounds[0],
+                        frame.canvas_bounds[1],
+                        frame.canvas_bounds[2],
+                        frame.canvas_bounds[3],
+                    );
+                    gl.uniform_1_i32(self.u_prims_tex.as_ref(), 0);
+                    gl.uniform_1_f32(self.u_alpha.as_ref(), alpha);
+                    gl.draw_arrays(glow::TRIANGLES, 0, 6);
+                }
+            }
+
+            // 3. Click guide dot at exact pointer tip
+            if draw_dot && alpha > 0.005 {
+                let rad = 10.0f32;
+                let dl = mouse_x - rad;
+                let dt = mouse_y - rad;
+                let dr = mouse_x + rad;
+                let db = mouse_y + rad;
+                let dot_verts: [f32; 24] = [
+                    dl, dt, -rad, -rad,
+                    dr, dt,  rad, -rad,
+                    dr, db,  rad,  rad,
+                    dl, dt, -rad, -rad,
+                    dr, db,  rad,  rad,
+                    dl, db, -rad,  rad,
+                ];
+                let dbytes = std::slice::from_raw_parts(
+                    dot_verts.as_ptr() as *const u8,
+                    std::mem::size_of_val(&dot_verts),
+                );
+                gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, dbytes, glow::STREAM_DRAW);
+                gl.use_program(Some(self.dot_program));
+                gl.uniform_matrix_4_f32_slice(self.u_dot_mvp.as_ref(), false, &mvp);
+                gl.uniform_1_f32(self.u_dot_radius.as_ref(), 4.2);
+                gl.uniform_1_f32(self.u_dot_alpha.as_ref(), alpha);
+                gl.draw_arrays(glow::TRIANGLES, 0, 6);
+            }
+
+            gl.bind_vertex_array(None);
             gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
             gl.read_pixels(
                 0,
@@ -765,9 +972,12 @@ impl Drop for OverlayGl {
             self.gl.delete_framebuffer(self.fbo);
             self.gl.delete_texture(self.color_tex);
             self.gl.delete_texture(self.prims_tex);
+            self.gl.delete_texture(self.sparks_tex);
             self.gl.delete_buffer(self.vbo);
             self.gl.delete_vertex_array(self.vao);
             self.gl.delete_program(self.program);
+            self.gl.delete_program(self.spark_program);
+            self.gl.delete_program(self.dot_program);
             let _ = wglMakeCurrent(std::ptr::null_mut(), std::ptr::null_mut());
             let _ = wglDeleteContext(self.hglrc);
             let _ = ReleaseDC(self.dummy_hwnd, self.dummy_hdc);
@@ -1205,20 +1415,26 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                         dib_bits as *mut u8,
                         (OVERLAY_W * OVERLAY_H * 4) as usize,
                     );
-                    let scale = (size_percent / 100.0) as f32;
-                    if gl.render_to_bgra(
+                    let center_x = frame.quad_left + frame.quad_width * 0.5;
+                    let center_y = frame.quad_top + frame.quad_height * 0.5;
+                    let win_left = (center_x - OVERLAY_W as f64 * 0.5).round() as i32;
+                    let win_top = (center_y - OVERLAY_H as f64 * 0.5).round() as i32;
+                    let draw_dot = frame.show_dot != 0 && hide_mode > 0;
+
+                    if gl.render_frame(
                         engine,
-                        frame.canvas_bounds,
-                        frame.prim_count,
-                        scale,
-                        frame.alpha * (opacity as f32),
+                        &frame,
+                        win_left as f32,
+                        win_top as f32,
+                        pt.x as f32,
+                        pt.y as f32,
+                        draw_dot,
+                        opacity as f32,
                         slice,
                     ) {
-                        let center_x = frame.quad_left + frame.quad_width * 0.5;
-                        let center_y = frame.quad_top + frame.quad_height * 0.5;
                         let win_pos = POINT {
-                            x: (center_x - OVERLAY_W as f64 * 0.5).round() as i32,
-                            y: (center_y - OVERLAY_H as f64 * 0.5).round() as i32,
+                            x: win_left,
+                            y: win_top,
                         };
                         let src_pos = POINT { x: 0, y: 0 };
                         let sz = SIZE {
