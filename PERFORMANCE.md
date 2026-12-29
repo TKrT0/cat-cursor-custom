@@ -9,11 +9,11 @@ Este documento resume la arquitectura de rendimiento de **Cat Cursor** en **Linu
 | Métrica / Aspecto | Núcleo Rust (`catcursor-core`) | Linux (KDE Plasma 6 / KWin) | Windows 10/11 (Win32 Nativo) |
 |---|---|---|---|
 | **Simulación por frame** | **< 50 µs** (verificado en test `engine_frame_budget_under_50us`) | Compartido (FFI C directo) | Compartido (FFI C directo) |
-| **Render del compañero** | SDF analítico (máx. 96 primitivas en textura `5×96 RGBA32F`) | Nativo dentro del pase GL de KWin (sin ventana extra) | Overlay `512×512` WGL OpenGL 3.3 Core → `UpdateLayeredWindow` |
-| **Partículas de superhéroe** | Máx. 512 partículas (`3×512 RGBA32F`) | **1 draw call** por lote (`spark.vert/frag`) | **1 draw call** por lote (`spark.vert/frag`) |
-| **Repintado de pantalla** | AABB estricto por frame (`canvas_bounds`, `spark_bounds`) | Solo *dirty rect* exacto (nunca pantalla completa) | Solo DIB de `512×512` (~1 MB vs ~33 MB en 4K fullscreen) |
+| **Render del compañero** | SDF analítico (máx. 96 primitivas en textura `5×96 RGBA32F`) | Nativo dentro del pase GL de KWin (sin ventana extra) | Overlay dinámico (`~190×180` en reposo hasta `1280×1280` con estelas) WGL OpenGL 3.3 Core → `UpdateLayeredWindow` |
+| **Partículas de superhéroe** | Máx. 512 partículas (`3×512 RGBA32F`) | **1 draw call** por lote (`spark.vert/frag`) | **1 draw call** por lote (`spark.vert/frag`) + temporizador 1 ms (`60.0 FPS` constantes) |
+| **Repintado de pantalla** | AABB estricto por frame (`canvas_bounds`, `spark_bounds`) | Solo *dirty rect* exacto (nunca pantalla completa) | Solo sub-rectángulo exacto (`gl.scissor` + `UpdateLayeredWindow`) |
 | **Studio cerrado en bandeja** | — | **0 MB VRAM de GPUI** (sale de `Application::run()`) | **0 MB VRAM de GPUI** (sale de `Application::run()`) |
-| **En juegos / videos fullscreen** | — | **0% GPU** (`isSuppressed()`, restaura cursor nativo) | **0% GPU** (`SW_HIDE` + restaura cursor + reposo 45 ms) |
+| **En juegos / videos fullscreen** | — | **0% GPU** (`isSuppressed()` por monitor, restaura cursor nativo) | **0% GPU y 0 ms input lag** (`SW_HIDE` + desengancha `WH_MOUSE_LL`/`WH_KEYBOARD_LL` + restaura cursor) |
 | **Tamaño binario Studio (`release`)** | LTO `thin` + `opt-level = 3` + `strip = "symbols"` | ~22 MB (`cat-cursor`) + ~1.9 MB (`catcursor_effect.so`) | Binario único autocontenido (`cat-cursor.exe`) |
 
 ---
@@ -42,14 +42,15 @@ Este documento resume la arquitectura de rendimiento de **Cat Cursor** en **Linu
 - **Auto-supresión limpia:** si la pantalla está bloqueada, el selector de color está activo, la app oculta el cursor o la ventana activa está en pantalla completa (`isFullScreen()`), KWin omite el render por completo y devuelve el cursor nativo.
 
 ### D. Windows 10 / 11 (`win_backend.rs` + `stage_gl.rs`)
-- **Ventana *layered* compacta (`512×512`):** en lugar de copiar un buffer de toda la pantalla (que en 4K o multimonitor consumiría decenas de MB por frame), el overlay usa un DIB top-down de `512×512` centrado en el compañero (~1 MB por actualización con `UpdateLayeredWindow` + `AC_SRC_ALPHA`).
-- **Un único pase FBO para 3 capas:** en el mismo contexto WGL OpenGL 3.3 Core se dibujan en orden las partículas de superhéroe (1 draw call), el cuerpo SDF y el punto guía de clic, con un solo `glReadPixels`.
-- **FPS adaptativo (`want_fps`) en el overlay:** el bucle nativo de Windows respeta automáticamente la cadencia del motor (**60 FPS** activo / `16 ms`, **30 FPS** en calma / `33 ms`, **15 FPS** dormido / `66 ms`), ahorrando ~75% de CPU/GPU en reposo.
-- **Auto-ocultado en juegos y videos (3 capas de detección):**
-  1. `SHQueryUserNotificationState` (juegos D3D/Vulkan fullscreen, `QUNS_BUSY`, modo presentación, bloqueo `Win+L`).
+- **Ventana *layered* con rectángulo dinámico (`~190×180` hasta `1280×1280`):** en reposo o sin partículas solo renderiza (`gl.scissor`), lee (`glReadPixels`) y transfiere vía `UpdateLayeredWindow` el cuadro mínimo alrededor del compañero (`~136 KB`). Cuando un superhéroe corre y genera estelas largas, expande el sub-rectángulo automáticamente hasta `1280×1280` sin recortar partículas y sin reasignar el FBO/DIB.
+- **Hilo de hooks dedicado (`cat-win-hooks`) sin bloqueos:** `WH_MOUSE_LL`, `WH_KEYBOARD_LL` y `SetWinEventHook` viven en su propio bucle `GetMessageW` puro (cero `sleep`, cero OpenGL) y se **desenganchan completamente (`UnhookWindowsHookEx`)** cuando el compañero está en OFF o suprimido por un juego en pantalla completa — eliminando cualquier latencia o *jitter* de ratón en juegos de Steam.
+- **Cadencia exacta de 60.0 FPS + FPS adaptativo:** `timeBeginPeriod(1)` + *deadline pacing* eliminan el tick por defecto de `15.625 ms` de Windows, manteniendo **60.0 FPS** suaves en actividad, **30 FPS** en calma y **15 FPS** dormido.
+- **Cursor de hardware Mini-Gato (`48×48`) sobre superficies protegidas de DWM:** cuando el puntero pasa sobre la barra de tareas, previews de aplicaciones (`TaskListThumbnailWnd`), menú Inicio o Administrador de tareas, cambia atómicamente a un cursor de hardware con el avatar actual + punto guía en el hotspot `(5, 5)` y oculta el overlay de fondo.
+- **Auto-ocultado multimonitor en juegos y videos (3 capas de detección):**
+  1. `SHQueryUserNotificationState` (juegos D3D/Vulkan fullscreen exclusivos, modo presentación, bloqueo `Win+L`).
   2. `GetCursorInfo` (`!CURSOR_SHOWING` cuando un juego o reproductor oculta el puntero).
-  3. Detección de ventanas *Borderless Fullscreen* cubriendo el 100% del monitor activo.
-  - Al activarse, oculta la ventana (`SW_HIDE`), restaura el cursor nativo (`SPI_SETCURSORS`) y entra en reposo de baja frecuencia (**0% GPU**).
+  3. Detección por monitor de ventanas *Borderless Fullscreen* (`MonitorFromWindow == MonitorFromPoint`: un juego/video en el monitor 2 no oculta al compañero en el monitor 1).
+  - Al activarse, oculta la ventana (`SW_HIDE`), desengancha los hooks de entrada, restaura el cursor nativo (`SPI_SETCURSORS`) y entra en reposo de baja frecuencia (**0% GPU / 0 ms input lag**).
 
 ---
 
