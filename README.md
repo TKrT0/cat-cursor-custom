@@ -189,7 +189,7 @@ On KDE Plasma 6, you can also script the live KWin effect via `./catcursor-ctl.s
 
 ## 🏗️ Architecture & Performance
 
-See [**PERFORMANCE.md**](PERFORMANCE.md) for detailed CPU/GPU budgets (`< 50 µs` simulation), adaptive FPS (`60 / 30 / 15 Hz`), zero-latency gaming hooks, and profiling commands on both Linux and Windows.
+See [**docs/ARCHITECTURE.md**](docs/ARCHITECTURE.md) for the technical architecture & coordinate map, [**AGENTS.md**](AGENTS.md) for fast contributor/agent invariants, and [**PERFORMANCE.md**](PERFORMANCE.md) for CPU/GPU budgets (`< 50 µs` simulation), adaptive FPS (`60 / 30 / 15 Hz`), zero-latency gaming hooks, and profiling commands on both Linux and Windows.
 
 ```text
 ├── crates/catcursor-core/   # Shared Rust FFI simulation core (physics, poses, rigs, powers, yarn)
