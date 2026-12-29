@@ -1,32 +1,30 @@
 # Maintainer: TKrT0
 pkgname=cat-cursor-kde
-pkgver=0.3.0
+pkgver=0.5.0
 pkgrel=1
-pkgdesc="Animated animal & superhero cursor companion for KDE Plasma 6 Wayland (Rust core + KWin 6 effect + Qt Quick CSD Studio)"
+pkgdesc="Animated animal & superhero cursor companion for KDE Plasma 6 Wayland (Rust core + KWin 6 effect + GPUI Studio)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/TKrT0/cat-cursor-kde"
 license=('MIT')
-depends=('kwin' 'qt6-base' 'qt6-declarative' 'qt6-svg' 'kglobalaccel' 'kstatusnotifieritem' 'libpulse' 'libepoxy')
-makedepends=('rust' 'cargo' 'cmake' 'extra-cmake-modules' 'pkgconf')
+depends=('kwin' 'libpulse' 'libepoxy' 'vulkan-icd-loader' 'wayland')
+makedepends=('rust' 'cargo' 'cmake' 'extra-cmake-modules' 'pkgconf' 'librsvg')
 
 build() {
     cd "$startdir/.."
-    cargo build --release
+    cargo build --release --workspace
     cmake -B build-kwin -S kwin-effect -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
     cmake --build build-kwin -j"$(nproc)"
-    cmake -B build-app -S app -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-    cmake --build build-app -j"$(nproc)"
 }
 
 check() {
     cd "$startdir/.."
-    cargo test --release
+    cargo test --release -p catcursor-core
 }
 
 package() {
     cd "$startdir/.."
     DESTDIR="$pkgdir" cmake --install build-kwin
-    DESTDIR="$pkgdir" cmake --install build-app
+    install -Dm755 target/release/cat-cursor "$pkgdir/usr/bin/cat-cursor"
     install -Dm644 packaging/cat-cursor.desktop "$pkgdir/usr/share/applications/cat-cursor.desktop"
     install -Dm644 packaging/cat-cursor.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/cat-cursor.svg"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

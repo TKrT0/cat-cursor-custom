@@ -101,6 +101,16 @@ cd packaging
 makepkg -si
 ```
 
+### Windows 10 / 11 (Native Win32 Overlay + GPUI Studio + Installer)
+Cat Cursor shares the same Rust core (`catcursor-core`), Atelier GPUI Studio, GLSL SDF shaders, sounds, and language packs natively on Windows 10/11 (with automatic import of custom styles & community language packs from upstream `brocketdesign/cat-cursor`):
+
+```powershell
+# Build release binary, Portable ZIP, and Inno Setup installer (CatCursor-Setup-x64-*.exe)
+.\packaging\windows\build-windows.ps1
+```
+
+Or trigger the **Build & Package (Linux + Windows)** workflow in GitHub Actions (`.github/workflows/build.yml`) to download the pre-built `CatCursor-Setup-x64-*.exe` installer and `CatCursor-Portable-win-x64.zip`.
+
 ### Uninstall
 ```bash
 ./uninstall.sh

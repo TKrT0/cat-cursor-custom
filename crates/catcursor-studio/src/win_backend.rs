@@ -1,0 +1,1271 @@
+#![cfg(target_os = "windows")]
+
+use catcursor_core::ffi::{
+    cat_engine_free, cat_engine_new, cat_engine_prims, cat_engine_set_config,
+    cat_engine_set_style_json, cat_engine_step, cat_engine_uniforms, cat_engine_yarn_remove,
+    cat_engine_yarn_state, cat_engine_yarn_toss, CatConfig, CatEngine, CatMouseInput,
+};
+use catcursor_core::rig::{CANVAS_H, CANVAS_W};
+use glow::HasContext;
+use std::ffi::CString;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use windows_sys::Win32::Foundation::{
+    GetLastError, COLORREF, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
+    AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
+    DIB_RGB_COLORS, HBITMAP, HDC,
+};
+use windows_sys::Win32::Graphics::OpenGL::{
+    wglCreateContext, wglDeleteContext, wglGetProcAddress, wglMakeCurrent, ChoosePixelFormat,
+    SetPixelFormat, HGLRC, PFD_DOUBLEBUFFER, PFD_DRAW_TO_WINDOW, PFD_MAIN_PLANE,
+    PFD_SUPPORT_OPENGL, PFD_TYPE_RGBA, PIXELFORMATDESCRIPTOR,
+};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryA};
+use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, VK_CONTROL, VK_LCONTROL,
+    VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
+    VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, CreateCursor, CreateWindowExW, DefWindowProcW, DestroyCursor, DestroyWindow,
+    DispatchMessageW, FindWindowW, GetCursorPos, GetSystemMetrics, PeekMessageW, PostMessageW,
+    RegisterClassW, SetSystemCursor, SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
+    TranslateMessage, UnhookWindowsHookEx, UpdateLayeredWindow, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, HHOOK,
+    KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, OCR_APPSTARTING, OCR_NORMAL, PM_REMOVE,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_SETCURSORS,
+    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
+    WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
+    WM_USER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
+};
+
+const OVERLAY_W: i32 = 384;
+const OVERLAY_H: i32 = 384;
+const IPC_CLASS: &str = "CatCursorIPCWindow";
+const WM_IPC_ACTIVATE: u32 = WM_USER + 101;
+const WM_IPC_QUIT: u32 = WM_USER + 102;
+const HOTKEY_TOGGLE_ID: i32 = 1;
+
+#[derive(Clone, Debug)]
+pub enum KWinEvent {
+    SoundCue(i32, i32),
+    ActivateWindow,
+    QuitApp,
+    ToggleGlobalShortcut,
+}
+
+static IPC_EVENTS_TX: OnceLock<Mutex<Option<Sender<KWinEvent>>>> = OnceLock::new();
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+unsafe extern "system" fn ipc_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_IPC_ACTIVATE => {
+            if let Some(m) = IPC_EVENTS_TX.get() {
+                if let Ok(g) = m.lock() {
+                    if let Some(ref tx) = *g {
+                        let _ = tx.send(KWinEvent::ActivateWindow);
+                    }
+                }
+            }
+            0
+        }
+        WM_IPC_QUIT => {
+            if let Some(m) = IPC_EVENTS_TX.get() {
+                if let Ok(g) = m.lock() {
+                    if let Some(ref tx) = *g {
+                        let _ = tx.send(KWinEvent::QuitApp);
+                    }
+                }
+            }
+            0
+        }
+        WM_HOTKEY => {
+            if wparam as i32 == HOTKEY_TOGGLE_ID {
+                if let Some(m) = IPC_EVENTS_TX.get() {
+                    if let Ok(g) = m.lock() {
+                        if let Some(ref tx) = *g {
+                            let _ = tx.send(KWinEvent::ToggleGlobalShortcut);
+                        }
+                    }
+                }
+            }
+            0
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+/// Checks if another instance of `cat-cursor.exe` is already running.
+/// Returns `true` if we should exit immediately.
+pub fn handle_single_instance(
+    background: bool,
+    replace: bool,
+    events_tx: Sender<KWinEvent>,
+) -> bool {
+    let cls_w = wide(IPC_CLASS);
+    let mutex_w = wide("Local\\CatCursorSingleInstanceMutex");
+
+    unsafe {
+        if replace {
+            let existing = FindWindowW(cls_w.as_ptr(), std::ptr::null());
+            if !existing.is_null() {
+                PostMessageW(existing, WM_IPC_QUIT, 0, 0);
+                for _ in 0..30 {
+                    std::thread::sleep(Duration::from_millis(50));
+                    if FindWindowW(cls_w.as_ptr(), std::ptr::null()).is_null() {
+                        break;
+                    }
+                }
+            }
+        }
+
+        let hmutex = CreateMutexW(std::ptr::null(), 1, mutex_w.as_ptr());
+        if !hmutex.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
+            if !background {
+                let existing = FindWindowW(cls_w.as_ptr(), std::ptr::null());
+                if !existing.is_null() {
+                    PostMessageW(existing, WM_IPC_ACTIVATE, 0, 0);
+                }
+            }
+            return true;
+        }
+    }
+
+    let _ = IPC_EVENTS_TX.set(Mutex::new(Some(events_tx)));
+
+    // Spawn hidden message window thread for single-instance IPC + global hotkey Ctrl+Alt+Shift+C
+    std::thread::Builder::new()
+        .name("cat-win-ipc".into())
+        .spawn(move || unsafe {
+            let hinst = GetModuleHandleW(std::ptr::null());
+            let cls = wide(IPC_CLASS);
+            let wc = WNDCLASSW {
+                style: 0,
+                lpfnWndProc: Some(ipc_wnd_proc),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                hInstance: hinst,
+                hIcon: std::ptr::null_mut(),
+                hCursor: std::ptr::null_mut(),
+                hbrBackground: std::ptr::null_mut(),
+                lpszMenuName: std::ptr::null(),
+                lpszClassName: cls.as_ptr(),
+            };
+            RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(
+                0,
+                cls.as_ptr(),
+                cls.as_ptr(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                hinst,
+                std::ptr::null(),
+            );
+            if hwnd.is_null() {
+                return;
+            }
+            let _ = RegisterHotKey(
+                hwnd,
+                HOTKEY_TOGGLE_ID,
+                MOD_CONTROL | MOD_ALT | MOD_SHIFT,
+                b'C' as u32,
+            );
+
+            let mut msg: MSG = std::mem::zeroed();
+            while windows_sys::Win32::UI::WindowsAndMessaging::GetMessageW(
+                &mut msg,
+                std::ptr::null_mut(),
+                0,
+                0,
+            ) > 0
+            {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            let _ = UnregisterHotKey(hwnd, HOTKEY_TOGGLE_ID);
+            let _ = DestroyWindow(hwnd);
+        })
+        .ok();
+
+    false
+}
+
+// ============================================================================
+// Shared global input hook state (low-level mouse, keyboard, and window events)
+// ============================================================================
+
+struct HookInputState {
+    left_down: AtomicBool,
+    right_down: AtomicBool,
+    middle_down: AtomicBool,
+    left_clicks: AtomicU32,
+    right_clicks: AtomicU32,
+    middle_clicks: AtomicU32,
+    scroll_ticks: AtomicI32,
+    typing_events: AtomicU32,
+    volume_events: AtomicU32,
+    win_dragging: AtomicBool,
+    win_minimized: AtomicU32,
+    win_restored: AtomicU32,
+}
+
+static HOOK_STATE: OnceLock<HookInputState> = OnceLock::new();
+
+fn hook_state() -> &'static HookInputState {
+    HOOK_STATE.get_or_init(|| HookInputState {
+        left_down: AtomicBool::new(false),
+        right_down: AtomicBool::new(false),
+        middle_down: AtomicBool::new(false),
+        left_clicks: AtomicU32::new(0),
+        right_clicks: AtomicU32::new(0),
+        middle_clicks: AtomicU32::new(0),
+        scroll_ticks: AtomicI32::new(0),
+        typing_events: AtomicU32::new(0),
+        volume_events: AtomicU32::new(0),
+        win_dragging: AtomicBool::new(false),
+        win_minimized: AtomicU32::new(0),
+        win_restored: AtomicU32::new(0),
+    })
+}
+
+unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 {
+        let hs = hook_state();
+        match wparam as u32 {
+            WM_LBUTTONDOWN => {
+                hs.left_down.store(true, Ordering::Relaxed);
+                hs.left_clicks.fetch_add(1, Ordering::Relaxed);
+            }
+            WM_LBUTTONUP => {
+                hs.left_down.store(false, Ordering::Relaxed);
+            }
+            WM_RBUTTONDOWN => {
+                hs.right_down.store(true, Ordering::Relaxed);
+                hs.right_clicks.fetch_add(1, Ordering::Relaxed);
+            }
+            WM_RBUTTONUP => {
+                hs.right_down.store(false, Ordering::Relaxed);
+            }
+            WM_MBUTTONDOWN => {
+                hs.middle_down.store(true, Ordering::Relaxed);
+                hs.middle_clicks.fetch_add(1, Ordering::Relaxed);
+            }
+            WM_MBUTTONUP => {
+                hs.middle_down.store(false, Ordering::Relaxed);
+            }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+                let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
+                let delta = ((info.mouseData >> 16) as i16) as i32;
+                let dir = if delta >= 0 { 1 } else { -1 };
+                hs.scroll_ticks.fetch_add(dir, Ordering::Relaxed);
+            }
+            _ => {}
+        }
+    }
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
+
+unsafe extern "system" fn kbd_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 && (wparam as u32 == WM_KEYDOWN || wparam as u32 == WM_SYSKEYDOWN) {
+        let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+        let vk = info.vkCode as u16;
+        let hs = hook_state();
+        if vk == VK_VOLUME_UP || vk == VK_VOLUME_DOWN || vk == VK_VOLUME_MUTE {
+            hs.volume_events.fetch_add(1, Ordering::Relaxed);
+        } else if !matches!(
+            vk,
+            VK_SHIFT
+                | VK_LSHIFT
+                | VK_RSHIFT
+                | VK_CONTROL
+                | VK_LCONTROL
+                | VK_RCONTROL
+                | VK_MENU
+                | VK_LMENU
+                | VK_RMENU
+                | VK_LWIN
+                | VK_RWIN
+        ) {
+            hs.typing_events.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
+
+unsafe extern "system" fn win_event_proc(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    _hwnd: HWND,
+    _id_object: i32,
+    _id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    let hs = hook_state();
+    match event {
+        EVENT_SYSTEM_MOVESIZESTART => hs.win_dragging.store(true, Ordering::Relaxed),
+        EVENT_SYSTEM_MOVESIZEEND => hs.win_dragging.store(false, Ordering::Relaxed),
+        EVENT_SYSTEM_MINIMIZESTART => {
+            hs.win_minimized.fetch_add(1, Ordering::Relaxed);
+        }
+        EVENT_SYSTEM_MINIMIZEEND => {
+            hs.win_restored.fetch_add(1, Ordering::Relaxed);
+        }
+        _ => {}
+    }
+}
+
+// ============================================================================
+// Safe System Cursor Hiding Guard (always restores cursors on exit / disable)
+// ============================================================================
+
+struct SystemCursorGuard {
+    hidden_mode: i32,
+}
+
+impl SystemCursorGuard {
+    fn new() -> Self {
+        Self { hidden_mode: 0 }
+    }
+
+    fn sync(&mut self, should_hide_mode: i32) {
+        if self.hidden_mode == should_hide_mode {
+            return;
+        }
+        if self.hidden_mode != 0 {
+            Self::restore_all();
+        }
+        if should_hide_mode > 0 {
+            unsafe {
+                let and_mask = [0xFFu8; 128];
+                let xor_mask = [0x00u8; 128];
+                let hinst = GetModuleHandleW(std::ptr::null());
+                let ids: &[u32] = if should_hide_mode >= 2 {
+                    &[OCR_NORMAL, OCR_APPSTARTING]
+                } else {
+                    &[OCR_NORMAL]
+                };
+                for &id in ids {
+                    let cur = CreateCursor(
+                        hinst,
+                        0,
+                        0,
+                        32,
+                        32,
+                        and_mask.as_ptr() as *const core::ffi::c_void,
+                        xor_mask.as_ptr() as *const core::ffi::c_void,
+                    );
+                    if !cur.is_null() {
+                        if SetSystemCursor(cur, id) == 0 {
+                            DestroyCursor(cur);
+                        }
+                    }
+                }
+            }
+        }
+        self.hidden_mode = should_hide_mode;
+    }
+
+    fn restore_all() {
+        unsafe {
+            let _ = SystemParametersInfoW(SPI_SETCURSORS, 0, std::ptr::null_mut(), 0);
+        }
+    }
+}
+
+impl Drop for SystemCursorGuard {
+    fn drop(&mut self) {
+        if self.hidden_mode != 0 {
+            Self::restore_all();
+            self.hidden_mode = 0;
+        }
+    }
+}
+
+// ============================================================================
+// Overlay WGL Offscreen Renderer -> Win32 Per-Pixel Alpha UpdateLayeredWindow
+// ============================================================================
+
+struct OverlayGl {
+    dummy_hwnd: HWND,
+    dummy_hdc: HDC,
+    hglrc: HGLRC,
+    gl: glow::Context,
+    program: glow::Program,
+    vao: glow::VertexArray,
+    vbo: glow::Buffer,
+    prims_tex: glow::Texture,
+    fbo: glow::Framebuffer,
+    color_tex: glow::Texture,
+    u_mvp: Option<glow::UniformLocation>,
+    u_uniforms: Option<glow::UniformLocation>,
+    u_bounds: Option<glow::UniformLocation>,
+    u_prims_tex: Option<glow::UniformLocation>,
+    u_alpha: Option<glow::UniformLocation>,
+    readback: Vec<u8>,
+}
+
+impl OverlayGl {
+    fn init() -> Option<Self> {
+        unsafe {
+            let hinst = GetModuleHandleW(std::ptr::null());
+            let cls = wide("CatCursorOverlayWGL");
+            let wc = WNDCLASSW {
+                style: 0,
+                lpfnWndProc: Some(DefWindowProcW),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                hInstance: hinst,
+                hIcon: std::ptr::null_mut(),
+                hCursor: std::ptr::null_mut(),
+                hbrBackground: std::ptr::null_mut(),
+                lpszMenuName: std::ptr::null(),
+                lpszClassName: cls.as_ptr(),
+            };
+            RegisterClassW(&wc);
+            let dummy_hwnd = CreateWindowExW(
+                0,
+                cls.as_ptr(),
+                cls.as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                16,
+                16,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                hinst,
+                std::ptr::null(),
+            );
+            if dummy_hwnd.is_null() {
+                return None;
+            }
+            let dummy_hdc = GetDC(dummy_hwnd);
+            let pfd = PIXELFORMATDESCRIPTOR {
+                nSize: std::mem::size_of::<PIXELFORMATDESCRIPTOR>() as u16,
+                nVersion: 1,
+                dwFlags: PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER,
+                iPixelType: PFD_TYPE_RGBA,
+                cColorBits: 32,
+                cRedBits: 0,
+                cRedShift: 0,
+                cGreenBits: 0,
+                cGreenShift: 0,
+                cBlueBits: 0,
+                cBlueShift: 0,
+                cAlphaBits: 8,
+                cAlphaShift: 0,
+                cAccumBits: 0,
+                cAccumRedBits: 0,
+                cAccumGreenBits: 0,
+                cAccumBlueBits: 0,
+                cAccumAlphaBits: 0,
+                cDepthBits: 0,
+                cStencilBits: 0,
+                cAuxBuffers: 0,
+                iLayerType: PFD_MAIN_PLANE as u8,
+                bReserved: 0,
+                dwLayerMask: 0,
+                dwVisibleMask: 0,
+                dwDamageMask: 0,
+            };
+            let pf = ChoosePixelFormat(dummy_hdc, &pfd);
+            if pf == 0 || SetPixelFormat(dummy_hdc, pf, &pfd) == 0 {
+                ReleaseDC(dummy_hwnd, dummy_hdc);
+                DestroyWindow(dummy_hwnd);
+                return None;
+            }
+            let hglrc = wglCreateContext(dummy_hdc);
+            if hglrc.is_null() || wglMakeCurrent(dummy_hdc, hglrc) == 0 {
+                if !hglrc.is_null() {
+                    wglDeleteContext(hglrc);
+                }
+                ReleaseDC(dummy_hwnd, dummy_hdc);
+                DestroyWindow(dummy_hwnd);
+                return None;
+            }
+
+            let opengl32 = LoadLibraryA(b"opengl32.dll\0".as_ptr());
+            let gl = glow::Context::from_loader_function(|name| {
+                let Ok(cname) = CString::new(name) else {
+                    return std::ptr::null();
+                };
+                if let Some(p) = wglGetProcAddress(cname.as_ptr() as *const u8) {
+                    let addr = p as usize;
+                    if addr > 3 && addr != usize::MAX {
+                        return addr as *const _;
+                    }
+                }
+                if !opengl32.is_null() {
+                    if let Some(p) = GetProcAddress(opengl32, cname.as_ptr() as *const u8) {
+                        return p as *const _;
+                    }
+                }
+                std::ptr::null()
+            });
+
+            let vert_src = format!(
+                "#version 330 core\n{}",
+                include_str!("../../../shaders/cat.vert")
+            );
+            let frag_src = format!(
+                "#version 330 core\n{}",
+                include_str!("../../../shaders/cat.frag")
+            );
+            let vs = gl.create_shader(glow::VERTEX_SHADER).ok()?;
+            gl.shader_source(vs, &vert_src);
+            gl.compile_shader(vs);
+            if !gl.get_shader_compile_status(vs) {
+                return None;
+            }
+            let fs = gl.create_shader(glow::FRAGMENT_SHADER).ok()?;
+            gl.shader_source(fs, &frag_src);
+            gl.compile_shader(fs);
+            if !gl.get_shader_compile_status(fs) {
+                return None;
+            }
+            let program = gl.create_program().ok()?;
+            gl.attach_shader(program, vs);
+            gl.attach_shader(program, fs);
+            gl.link_program(program);
+            gl.delete_shader(vs);
+            gl.delete_shader(fs);
+            if !gl.get_program_link_status(program) {
+                return None;
+            }
+
+            let u_mvp = gl.get_uniform_location(program, "modelViewProjectionMatrix");
+            let u_uniforms = gl.get_uniform_location(program, "u");
+            let u_bounds = gl.get_uniform_location(program, "uBounds");
+            let u_prims_tex = gl.get_uniform_location(program, "uPrimsTex");
+            let u_alpha = gl.get_uniform_location(program, "uAlpha");
+
+            let vao = gl.create_vertex_array().ok()?;
+            let vbo = gl.create_buffer().ok()?;
+            gl.bind_vertex_array(Some(vao));
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+            let fw = OVERLAY_W as f32;
+            let fh = OVERLAY_H as f32;
+            let verts: [f32; 24] = [
+                0.0, 0.0, 0.0, 0.0,
+                fw,  0.0, fw,  0.0,
+                fw,  fh,  fw,  fh,
+                0.0, 0.0, 0.0, 0.0,
+                fw,  fh,  fw,  fh,
+                0.0, fh,  0.0, fh,
+            ];
+            let vert_bytes = std::slice::from_raw_parts(
+                verts.as_ptr() as *const u8,
+                std::mem::size_of_val(&verts),
+            );
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, vert_bytes, glow::STATIC_DRAW);
+            gl.enable_vertex_attrib_array(0);
+            gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, 16, 0);
+            gl.enable_vertex_attrib_array(1);
+            gl.vertex_attrib_pointer_f32(1, 2, glow::FLOAT, false, 16, 8);
+            gl.bind_vertex_array(None);
+
+            let prims_tex = gl.create_texture().ok()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(prims_tex));
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA32F as i32,
+                5,
+                96,
+                0,
+                glow::RGBA,
+                glow::FLOAT,
+                glow::PixelUnpackData::Slice(None),
+            );
+
+            let color_tex = gl.create_texture().ok()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(color_tex));
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                OVERLAY_W,
+                OVERLAY_H,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(None),
+            );
+
+            let fbo = gl.create_framebuffer().ok()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(color_tex),
+                0,
+            );
+            if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
+                return None;
+            }
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+
+            Some(Self {
+                dummy_hwnd,
+                dummy_hdc,
+                hglrc,
+                gl,
+                program,
+                vao,
+                vbo,
+                prims_tex,
+                fbo,
+                color_tex,
+                u_mvp,
+                u_uniforms,
+                u_bounds,
+                u_prims_tex,
+                u_alpha,
+                readback: vec![0u8; (OVERLAY_W * OVERLAY_H * 4) as usize],
+            })
+        }
+    }
+
+    /// Renders the companion into premultiplied BGRA8 bytes ready for Win32 UpdateLayeredWindow.
+    fn render_to_bgra(
+        &mut self,
+        engine: *const CatEngine,
+        bounds: [f32; 4],
+        prim_count: u32,
+        scale_factor: f32,
+        opacity: f32,
+        dst_bgra: &mut [u8],
+    ) -> bool {
+        unsafe {
+            if wglMakeCurrent(self.dummy_hdc, self.hglrc) == 0 {
+                return false;
+            }
+            let u_ptr = cat_engine_uniforms(engine);
+            let p_ptr = cat_engine_prims(engine);
+            if u_ptr.is_null() || p_ptr.is_null() || prim_count == 0 {
+                dst_bgra.fill(0);
+                return true;
+            }
+            let mut u = *u_ptr;
+            let base_scale = (OVERLAY_W as f32 / CANVAS_W).min(OVERLAY_H as f32 / CANVAS_H);
+            u.view[0] = base_scale * scale_factor.clamp(0.25, 1.8);
+            u.view[1] = OVERLAY_H as f32;
+
+            let gl = &self.gl;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+            gl.viewport(0, 0, OVERLAY_W, OVERLAY_H);
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.prims_tex));
+            let count = (prim_count as i32).min(96);
+            let prim_bytes = std::slice::from_raw_parts(
+                p_ptr as *const u8,
+                (count as usize) * std::mem::size_of::<catcursor_core::rig::Prim>(),
+            );
+            gl.tex_sub_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                0,
+                0,
+                5,
+                count,
+                glow::RGBA,
+                glow::FLOAT,
+                glow::PixelUnpackData::Slice(Some(prim_bytes)),
+            );
+
+            gl.use_program(Some(self.program));
+            let fw = OVERLAY_W as f32;
+            let fh = OVERLAY_H as f32;
+            let mvp: [f32; 16] = [
+                2.0 / fw, 0.0,      0.0, 0.0,
+                0.0,      2.0 / fh, 0.0, 0.0,
+                0.0,      0.0,     -1.0, 0.0,
+               -1.0,     -1.0,      0.0, 1.0,
+            ];
+            gl.uniform_matrix_4_f32_slice(self.u_mvp.as_ref(), false, &mvp);
+            let u_floats = std::slice::from_raw_parts(&u.view[0] as *const f32, 64);
+            gl.uniform_4_f32_slice(self.u_uniforms.as_ref(), u_floats);
+            gl.uniform_4_f32(
+                self.u_bounds.as_ref(),
+                bounds[0],
+                bounds[1],
+                bounds[2],
+                bounds[3],
+            );
+            gl.uniform_1_i32(self.u_prims_tex.as_ref(), 0);
+            gl.uniform_1_f32(self.u_alpha.as_ref(), opacity.clamp(0.05, 1.0));
+
+            gl.bind_vertex_array(Some(self.vao));
+            gl.draw_arrays(glow::TRIANGLES, 0, 6);
+            gl.bind_vertex_array(None);
+
+            gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
+            gl.read_pixels(
+                0,
+                0,
+                OVERLAY_W,
+                OVERLAY_H,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut self.readback)),
+            );
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        }
+
+        // Premultiplied RGBA -> premultiplied BGRA (UpdateLayeredWindow expects premultiplied BGRA!)
+        for (src, dst) in self.readback.chunks_exact(4).zip(dst_bgra.chunks_exact_mut(4)) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = src[3];
+        }
+        true
+    }
+}
+
+impl Drop for OverlayGl {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = wglMakeCurrent(self.dummy_hdc, self.hglrc);
+            self.gl.delete_framebuffer(self.fbo);
+            self.gl.delete_texture(self.color_tex);
+            self.gl.delete_texture(self.prims_tex);
+            self.gl.delete_buffer(self.vbo);
+            self.gl.delete_vertex_array(self.vao);
+            self.gl.delete_program(self.program);
+            let _ = wglMakeCurrent(std::ptr::null_mut(), std::ptr::null_mut());
+            let _ = wglDeleteContext(self.hglrc);
+            let _ = ReleaseDC(self.dummy_hwnd, self.dummy_hdc);
+            let _ = DestroyWindow(self.dummy_hwnd);
+        }
+    }
+}
+
+// ============================================================================
+// Desktop Overlay Bridge (same interface as Linux KWinBridge)
+// ============================================================================
+
+struct WinOverlayConfig {
+    enabled: bool,
+    style_json: String,
+    says_text: String,
+    size_percent: f64,
+    opacity: f64,
+    hide_pointer_mode: i32,
+    show_dot: bool,
+    hide_typing: bool,
+    allow_sleep: bool,
+    window_reactions: bool,
+    toy: u32,
+    look_red: bool,
+    pending_yarn_toggle: bool,
+    pending_meow: Option<f64>,
+    style_dirty: bool,
+    cfg_dirty: bool,
+    stopping: bool,
+}
+
+pub struct KWinBridge {
+    state: Arc<Mutex<WinOverlayConfig>>,
+}
+
+impl KWinBridge {
+    pub fn new(events_tx: Sender<KWinEvent>) -> Arc<Self> {
+        let state = Arc::new(Mutex::new(WinOverlayConfig {
+            enabled: true,
+            style_json: String::new(),
+            says_text: "MEOW!".into(),
+            size_percent: 72.0,
+            opacity: 1.0,
+            hide_pointer_mode: 1,
+            show_dot: true,
+            hide_typing: true,
+            allow_sleep: true,
+            window_reactions: true,
+            toy: 2,
+            look_red: true,
+            pending_yarn_toggle: false,
+            pending_meow: None,
+            style_dirty: false,
+            cfg_dirty: true,
+            stopping: false,
+        }));
+
+        // Guarantee system cursor restoration if the process ever panics
+        let prev_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            SystemCursorGuard::restore_all();
+            prev_hook(info);
+        }));
+
+        let st_thread = state.clone();
+        std::thread::Builder::new()
+            .name("cat-win-overlay".into())
+            .spawn(move || run_win_overlay_loop(st_thread, events_tx))
+            .ok();
+
+        Arc::new(Self { state })
+    }
+
+    pub fn is_effect_loaded(&self) -> bool {
+        true
+    }
+
+    pub fn debug_state(&self) -> String {
+        "v5-fullmouse-win32-native".into()
+    }
+
+    pub fn load_effect(&self) -> bool {
+        true
+    }
+
+    pub fn unload_effect(&self) {
+        if let Ok(mut st) = self.state.lock() {
+            st.enabled = false;
+            st.stopping = true;
+        }
+        SystemCursorGuard::restore_all();
+    }
+
+    pub fn set_enabled(&self, enabled: bool) {
+        if let Ok(mut st) = self.state.lock() {
+            st.enabled = enabled;
+            if !enabled {
+                SystemCursorGuard::restore_all();
+            }
+        }
+    }
+
+    pub fn set_style_json(&self, json: &str) {
+        if let Ok(mut st) = self.state.lock() {
+            st.style_json = json.to_string();
+            st.style_dirty = true;
+        }
+    }
+
+    pub fn set_says_text(&self, says: &str) {
+        if let Ok(mut st) = self.state.lock() {
+            st.says_text = says.to_string();
+        }
+    }
+
+    pub fn set_size(&self, percent: f64) {
+        if let Ok(mut st) = self.state.lock() {
+            st.size_percent = percent;
+            st.cfg_dirty = true;
+        }
+    }
+
+    pub fn set_opacity(&self, opacity: f64) {
+        if let Ok(mut st) = self.state.lock() {
+            st.opacity = opacity;
+            st.cfg_dirty = true;
+        }
+    }
+
+    pub fn set_hide_pointer_mode(&self, mode: i32) {
+        if let Ok(mut st) = self.state.lock() {
+            st.hide_pointer_mode = mode.clamp(0, 2);
+            st.cfg_dirty = true;
+        }
+    }
+
+    pub fn set_show_dot(&self, show: bool) {
+        if let Ok(mut st) = self.state.lock() {
+            st.show_dot = show;
+            st.cfg_dirty = true;
+        }
+    }
+
+    pub fn set_hide_typing(&self, hide: bool) {
+        if let Ok(mut st) = self.state.lock() {
+            st.hide_typing = hide;
+            st.cfg_dirty = true;
+        }
+    }
+
+    pub fn set_allow_sleep(&self, allow: bool) {
+        if let Ok(mut st) = self.state.lock() {
+            st.allow_sleep = allow;
+            st.cfg_dirty = true;
+        }
+    }
+
+    pub fn set_window_reactions(&self, enabled: bool) {
+        if let Ok(mut st) = self.state.lock() {
+            st.window_reactions = enabled;
+        }
+    }
+
+    pub fn set_toy(&self, toy_id: u32) {
+        if let Ok(mut st) = self.state.lock() {
+            st.toy = toy_id;
+            st.cfg_dirty = true;
+        }
+    }
+
+    pub fn set_look_red(&self, red: bool) {
+        if let Ok(mut st) = self.state.lock() {
+            st.look_red = red;
+        }
+    }
+
+    pub fn toggle_yarn(&self) {
+        if let Ok(mut st) = self.state.lock() {
+            st.pending_yarn_toggle = true;
+        }
+    }
+
+    pub fn trigger_meow(&self, loudness: f64) {
+        if let Ok(mut st) = self.state.lock() {
+            st.pending_meow = Some(loudness);
+        }
+    }
+}
+
+impl Drop for KWinBridge {
+    fn drop(&mut self) {
+        self.unload_effect();
+    }
+}
+
+fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<KWinEvent>) {
+    let engine = cat_engine_new();
+    let mut overlay_gl = OverlayGl::init();
+    let mut cursor_guard = SystemCursorGuard::new();
+
+    unsafe {
+        let hinst = GetModuleHandleW(std::ptr::null());
+        let cls = wide("CatCursorOverlayWindow");
+        let wc = WNDCLASSW {
+            style: 0,
+            lpfnWndProc: Some(DefWindowProcW),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinst,
+            hIcon: std::ptr::null_mut(),
+            hCursor: std::ptr::null_mut(),
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: cls.as_ptr(),
+        };
+        RegisterClassW(&wc);
+
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            cls.as_ptr(),
+            cls.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            OVERLAY_W,
+            OVERLAY_H,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            hinst,
+            std::ptr::null(),
+        );
+        if hwnd.is_null() {
+            cat_engine_free(engine);
+            return;
+        }
+
+        // Create top-down 32-bit DIB section for UpdateLayeredWindow
+        let screen_dc = GetDC(std::ptr::null_mut());
+        let mem_dc = CreateCompatibleDC(screen_dc);
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: OVERLAY_W,
+                biHeight: -OVERLAY_H, // top-down DIB
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: 0,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [std::mem::zeroed(); 1],
+        };
+        let mut dib_bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let hbmp: HBITMAP = CreateDIBSection(
+            screen_dc,
+            &bmi,
+            DIB_RGB_COLORS,
+            &mut dib_bits,
+            std::ptr::null_mut(),
+            0,
+        );
+        let old_bmp = SelectObject(mem_dc, hbmp as *mut _);
+
+        let mouse_hook: HHOOK = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), hinst, 0);
+        let kbd_hook: HHOOK = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kbd_hook_proc), hinst, 0);
+        let win_hook: HWINEVENTHOOK = SetWinEventHook(
+            EVENT_SYSTEM_MOVESIZESTART,
+            EVENT_SYSTEM_MINIMIZEEND,
+            std::ptr::null_mut(),
+            Some(win_event_proc),
+            0,
+            0,
+            0, // WINEVENT_OUTOFCONTEXT
+        );
+
+        let mut last_tick = Instant::now();
+        let mut visible = false;
+
+        loop {
+            // Pump Win32 hook & window messages without blocking
+            let mut msg: MSG = std::mem::zeroed();
+            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+
+            let (
+                stopping,
+                enabled,
+                size_percent,
+                opacity,
+                hide_mode,
+                show_dot,
+                hide_typing,
+                allow_sleep,
+                toy,
+                style_update,
+                cfg_dirty,
+                yarn_toggle,
+                meow_opt,
+            ) = {
+                let Ok(mut st) = state.lock() else {
+                    break;
+                };
+                let style_u = if st.style_dirty {
+                    st.style_dirty = false;
+                    Some(st.style_json.clone())
+                } else {
+                    None
+                };
+                let cfg_d = st.cfg_dirty;
+                st.cfg_dirty = false;
+                let yt = st.pending_yarn_toggle;
+                st.pending_yarn_toggle = false;
+                let m = st.pending_meow.take();
+                (
+                    st.stopping,
+                    st.enabled,
+                    st.size_percent,
+                    st.opacity,
+                    st.hide_pointer_mode,
+                    st.show_dot,
+                    st.hide_typing,
+                    st.allow_sleep,
+                    st.toy,
+                    style_u,
+                    cfg_d,
+                    yt,
+                    m,
+                )
+            };
+
+            if stopping {
+                break;
+            }
+
+            if let Some(json) = style_update {
+                if let Ok(cstr) = CString::new(json) {
+                    cat_engine_set_style_json(engine, cstr.as_ptr());
+                }
+            }
+            if cfg_dirty {
+                cat_engine_set_config(
+                    engine,
+                    CatConfig {
+                        size_percent,
+                        opacity,
+                        hide_pointer: hide_mode as u8,
+                        show_dot: if show_dot { 1 } else { 0 },
+                        hide_typing: if hide_typing { 1 } else { 0 },
+                        allow_sleep: if allow_sleep { 1 } else { 0 },
+                        toy,
+                    },
+                );
+            }
+            if yarn_toggle {
+                let ys = cat_engine_yarn_state(engine);
+                if ys.present != 0 {
+                    cat_engine_yarn_remove(engine);
+                } else {
+                    let vx = GetSystemMetrics(SM_XVIRTUALSCREEN) as f64;
+                    let vy = GetSystemMetrics(SM_YVIRTUALSCREEN) as f64;
+                    let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(800) as f64;
+                    let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(600) as f64;
+                    let mut pt = POINT { x: 0, y: 0 };
+                    GetCursorPos(&mut pt);
+                    cat_engine_yarn_toss(engine, pt.x as f64, pt.y as f64, vx, vy, vx + vw, vy + vh);
+                }
+            }
+
+            cursor_guard.sync(if enabled { hide_mode } else { 0 });
+
+            if !enabled {
+                if visible {
+                    ShowWindow(hwnd, SW_HIDE);
+                    visible = false;
+                }
+                std::thread::sleep(Duration::from_millis(32));
+                continue;
+            }
+
+            if !visible {
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                visible = true;
+            }
+
+            let now = Instant::now();
+            let dt = now.duration_since(last_tick).as_secs_f64().clamp(0.001, 0.05);
+            last_tick = now;
+
+            let mut pt = POINT { x: 0, y: 0 };
+            GetCursorPos(&mut pt);
+            let hs = hook_state();
+            let vol_hits = hs.volume_events.swap(0, Ordering::Relaxed);
+            let min_hits = hs.win_minimized.swap(0, Ordering::Relaxed);
+            let res_hits = hs.win_restored.swap(0, Ordering::Relaxed);
+
+            let mut input = CatMouseInput::default();
+            input.screen_x = pt.x as f64;
+            input.screen_y = pt.y as f64;
+            input.left = u8::from(hs.left_down.load(Ordering::Relaxed));
+            input.right = u8::from(hs.right_down.load(Ordering::Relaxed));
+            input.other = u8::from(hs.middle_down.load(Ordering::Relaxed));
+            input.left_clicks = hs.left_clicks.swap(0, Ordering::Relaxed) as i32;
+            input.right_clicks = hs.right_clicks.swap(0, Ordering::Relaxed) as i32;
+            input.other_clicks = hs.middle_clicks.swap(0, Ordering::Relaxed) as i32;
+            input.scroll = hs.scroll_ticks.swap(0, Ordering::Relaxed) as f64;
+            input.typed = u8::from(hs.typing_events.swap(0, Ordering::Relaxed) > 0);
+            input.dragging_window = u8::from(hs.win_dragging.load(Ordering::Relaxed));
+            if min_hits > 0 {
+                input.window_event = 2;
+            } else if res_hits > 0 {
+                input.window_event = 3;
+            }
+            if let Some(loud) = meow_opt {
+                input.has_volume = 1;
+                input.volume = loud as f32;
+            } else if vol_hits > 0 {
+                input.has_volume = 1;
+                input.volume = 0.78;
+            }
+
+            let frame = cat_engine_step(engine, dt, input);
+            if frame.cue >= 0 {
+                let _ = events_tx.send(KWinEvent::SoundCue(frame.cue, frame.animal as i32));
+            }
+
+            if !dib_bits.is_null() {
+                if let Some(ref mut gl) = overlay_gl {
+                    let slice = std::slice::from_raw_parts_mut(
+                        dib_bits as *mut u8,
+                        (OVERLAY_W * OVERLAY_H * 4) as usize,
+                    );
+                    let scale = (size_percent / 100.0) as f32;
+                    if gl.render_to_bgra(
+                        engine,
+                        frame.canvas_bounds,
+                        frame.prim_count,
+                        scale,
+                        frame.alpha * (opacity as f32),
+                        slice,
+                    ) {
+                        let center_x = frame.quad_left + frame.quad_width * 0.5;
+                        let center_y = frame.quad_top + frame.quad_height * 0.5;
+                        let win_pos = POINT {
+                            x: (center_x - OVERLAY_W as f64 * 0.5).round() as i32,
+                            y: (center_y - OVERLAY_H as f64 * 0.5).round() as i32,
+                        };
+                        let src_pos = POINT { x: 0, y: 0 };
+                        let sz = SIZE {
+                            cx: OVERLAY_W,
+                            cy: OVERLAY_H,
+                        };
+                        let blend = BLENDFUNCTION {
+                            BlendOp: AC_SRC_OVER as u8,
+                            BlendFlags: 0,
+                            SourceConstantAlpha: 255,
+                            AlphaFormat: AC_SRC_ALPHA as u8,
+                        };
+                        let _ = UpdateLayeredWindow(
+                            hwnd,
+                            screen_dc,
+                            &win_pos,
+                            &sz,
+                            mem_dc,
+                            &src_pos,
+                            0 as COLORREF,
+                            &blend,
+                            ULW_ALPHA,
+                        );
+                    }
+                }
+            }
+
+            std::thread::sleep(Duration::from_millis(16));
+        }
+
+        if !win_hook.is_null() {
+            UnhookWinEvent(win_hook);
+        }
+        if !mouse_hook.is_null() {
+            UnhookWindowsHookEx(mouse_hook);
+        }
+        if !kbd_hook.is_null() {
+            UnhookWindowsHookEx(kbd_hook);
+        }
+        SelectObject(mem_dc, old_bmp);
+        DeleteObject(hbmp as *mut _);
+        DeleteDC(mem_dc);
+        ReleaseDC(std::ptr::null_mut(), screen_dc);
+        DestroyWindow(hwnd);
+        let _ = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    }
+
+    drop(cursor_guard);
+    cat_engine_free(engine);
+}

@@ -2,11 +2,11 @@
 resolver = "2"
 members = [
     "crates/catcursor-core",
+    "crates/catcursor-studio",
 ]
 
 [profile.release]
 opt-level = 3
-lto = true
-codegen-units = 1
+lto = "thin"
 panic = "abort"
 strip = "symbols"
