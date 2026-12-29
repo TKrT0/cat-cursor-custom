@@ -58,6 +58,9 @@ fn open_studio_window(shared: Arc<Mutex<SharedAppState>>, cx: &mut App) {
 }
 
 fn main() {
+    #[cfg(target_os = "windows")]
+    kwin::init_dpi_awareness();
+
     let args: Vec<String> = std::env::args().collect();
     let background_mode = args.iter().any(|a| a == "--background");
     let replace_existing = args.iter().any(|a| a == "--replace");
@@ -234,6 +237,9 @@ fn main() {
                     open_studio_window(shared_run, cx);
                     spawn_window_signal_pump(win_rx, cx);
                 });
+
+            #[cfg(target_os = "windows")]
+            kwin::drain_thread_quit_messages();
 
             if let Ok(mut g) = active_win_tx.lock() {
                 *g = None;

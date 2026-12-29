@@ -1,9 +1,10 @@
 #![cfg(target_os = "windows")]
 
 use catcursor_core::ffi::{
-    cat_engine_free, cat_engine_new, cat_engine_prims, cat_engine_set_config,
+    cat_engine_free, cat_engine_jump, cat_engine_new, cat_engine_prims, cat_engine_set_config,
     cat_engine_set_style_json, cat_engine_sparks, cat_engine_step, cat_engine_uniforms,
-    cat_engine_yarn_remove, cat_engine_yarn_state, cat_engine_yarn_toss, CatConfig, CatEngine,
+    cat_engine_yarn_grab, cat_engine_yarn_hit_test, cat_engine_yarn_remove,
+    cat_engine_yarn_set_bounds, cat_engine_yarn_state, cat_engine_yarn_toss, CatConfig, CatEngine,
     CatFrameOut, CatMouseInput,
 };
 use catcursor_core::powers::Spark;
@@ -18,10 +19,10 @@ use windows_sys::Win32::Foundation::{
     GetLastError, COLORREF, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW,
-    MonitorFromWindow, ReleaseDC, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, MONITORINFO,
-    MONITOR_DEFAULTTONEAREST,
+    BeginPaint, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EndPaint, GetDC,
+    GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, ReleaseDC, SelectObject, AC_SRC_ALPHA,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
+    HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
 };
 use windows_sys::Win32::Graphics::OpenGL::{
     wglCreateContext, wglDeleteContext, wglGetProcAddress, wglMakeCurrent, ChoosePixelFormat,
@@ -37,32 +38,143 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
 use windows_sys::Win32::UI::Shell::{
-    SHQueryUserNotificationState, QUERY_USER_NOTIFICATION_STATE, QUNS_BUSY, QUNS_NOT_PRESENT,
+    SHQueryUserNotificationState, QUERY_USER_NOTIFICATION_STATE, QUNS_NOT_PRESENT,
     QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateCursor, CreateWindowExW, DefWindowProcW, DestroyCursor, DestroyWindow,
     DispatchMessageW, FindWindowW, GetClassNameW, GetCursorInfo, GetCursorPos,
-    GetForegroundWindow, GetSystemMetrics, GetWindowRect, PeekMessageW, PostMessageW,
-    RegisterClassW, SetSystemCursor, SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
-    TranslateMessage, UnhookWindowsHookEx, UpdateLayeredWindow, CURSORINFO, CURSOR_SHOWING,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
-    EVENT_SYSTEM_MOVESIZESTART, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, OCR_APPSTARTING,
-    OCR_NORMAL, PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, SPI_SETCURSORS, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WH_KEYBOARD_LL,
-    WH_MOUSE_LL, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-    WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
+    GetForegroundWindow, GetSystemMetrics, GetWindow, GetWindowRect, PeekMessageW, PostMessageW,
+    RegisterClassW, SetSystemCursor, SetWindowPos, SetWindowsHookExW, ShowWindow,
+    SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx, UpdateLayeredWindow, CURSORINFO,
+    CURSOR_SHOWING, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+    EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GW_HWNDPREV, HHOOK, HTTRANSPARENT,
+    HWND_TOPMOST, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, OCR_APPSTARTING, OCR_NORMAL, PM_REMOVE,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_SETCURSORS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_ERASEBKGND, WM_HOTKEY,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
+    WM_MOUSEWHEEL, WM_NCHITTEST, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
     WM_USER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const OVERLAY_W: i32 = 512;
 const OVERLAY_H: i32 = 512;
+const YARN_SZ: i32 = 64;
 const MAX_SPARKS: usize = 512;
 const IPC_CLASS: &str = "CatCursorIPCWindow";
 const WM_IPC_ACTIVATE: u32 = WM_USER + 101;
 const WM_IPC_QUIT: u32 = WM_USER + 102;
 const HOTKEY_TOGGLE_ID: i32 = 1;
+
+/// Enables Per-Monitor DPI Awareness V2 at process start (including `--background` tray mode)
+/// so cursor coordinates, virtual desktop bounds, and layered overlays stay pixel-exact across
+/// mixed-DPI multi-monitor setups on Windows 10 (1809+) and Windows 11.
+pub fn init_dpi_awareness() {
+    unsafe {
+        let user32 = LoadLibraryA(b"user32.dll\0".as_ptr());
+        if !user32.is_null() {
+            if let Some(p) = GetProcAddress(user32, b"SetProcessDpiAwarenessContext\0".as_ptr()) {
+                let set_ctx: unsafe extern "system" fn(*mut core::ffi::c_void) -> i32 =
+                    std::mem::transmute(p);
+                // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (DPI_AWARENESS_CONTEXT)-4
+                if set_ctx((-4isize) as *mut core::ffi::c_void) != 0 {
+                    return;
+                }
+            }
+            if let Some(p) = GetProcAddress(user32, b"SetProcessDPIAware\0".as_ptr()) {
+                let set_aware: unsafe extern "system" fn() -> i32 = std::mem::transmute(p);
+                let _ = set_aware();
+            }
+        }
+    }
+}
+
+type GetDpiForMonitorFn = unsafe extern "system" fn(HMONITOR, u32, *mut u32, *mut u32) -> i32;
+static GET_DPI_FOR_MONITOR: OnceLock<Option<GetDpiForMonitorFn>> = OnceLock::new();
+
+unsafe fn monitor_dpi_scale(pt: POINT) -> f64 {
+    let func = *GET_DPI_FOR_MONITOR.get_or_init(|| unsafe {
+        let shcore = LoadLibraryA(b"shcore.dll\0".as_ptr());
+        if shcore.is_null() {
+            return None;
+        }
+        GetProcAddress(shcore, b"GetDpiForMonitor\0".as_ptr())
+            .map(|p| std::mem::transmute::<_, GetDpiForMonitorFn>(p))
+    });
+    if let Some(get_dpi) = func {
+        let hmon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
+        if !hmon.is_null() {
+            let mut dpi_x: u32 = 96;
+            let mut dpi_y: u32 = 96;
+            // MDT_EFFECTIVE_DPI = 0
+            if unsafe { get_dpi(hmon, 0, &mut dpi_x, &mut dpi_y) } == 0 && dpi_x >= 72 {
+                return (dpi_x as f64 / 96.0).clamp(1.0, 2.5);
+            }
+        }
+    }
+    1.0
+}
+
+/// Drains any leftover `WM_QUIT` messages from the calling thread's Win32 message queue after
+/// a GPUI `Application::run()` exits so re-opening the Studio window works reliably every time.
+pub fn drain_thread_quit_messages() {
+    unsafe {
+        let mut msg: MSG = std::mem::zeroed();
+        while PeekMessageW(&mut msg, std::ptr::null_mut(), WM_QUIT, WM_QUIT, PM_REMOVE) != 0 {}
+    }
+}
+
+/// Raises our click-through layered overlay above the Windows taskbar (`Shell_TrayWnd`),
+/// taskbar thumbnail previews (`TaskListThumbnailWnd`), popups, and all normal windows without
+/// stealing focus or fighting elevated UIPI windows.
+unsafe fn keep_overlay_topmost(hwnd: HWND, yarn_hwnd: HWND, yarn_visible: bool, force: bool) {
+    unsafe {
+        if !force {
+            let above = GetWindow(hwnd, GW_HWNDPREV);
+            if above.is_null() || above == yarn_hwnd {
+                return;
+            }
+            let mut cls_buf = [0u16; 64];
+            let len = GetClassNameW(above, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
+            let cls_name = String::from_utf16_lossy(&cls_buf[..len]);
+            // Elevated UIPI windows like Task Manager live in a higher OS Z-order band;
+            // don't churn SetWindowPos trying to climb above them.
+            if cls_name == "TaskManagerWindow" {
+                return;
+            }
+        }
+        let flags =
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING;
+        if yarn_visible && !yarn_hwnd.is_null() {
+            let _ = SetWindowPos(yarn_hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        }
+        let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+    }
+}
+
+/// Dedicated WndProc for click-through layered overlay windows.
+/// Suppresses GDI background erasing / painting so Windows DWM never flashes a black square
+/// during UIPI / Task Manager / secure desktop transitions.
+unsafe extern "system" fn overlay_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_ERASEBKGND => 1,
+        WM_PAINT => unsafe {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let _ = BeginPaint(hwnd, &mut ps);
+            let _ = EndPaint(hwnd, &ps);
+            0
+        },
+        WM_NCHITTEST => HTTRANSPARENT as LRESULT,
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum KWinEvent {
@@ -961,12 +1073,15 @@ impl OverlayGl {
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
         }
 
-        // Premultiplied RGBA -> premultiplied BGRA (UpdateLayeredWindow expects premultiplied BGRA!)
+        // Premultiplied RGBA -> strictly clamped premultiplied BGRA.
+        // Clamping RGB <= A guarantees DWM UpdateLayeredWindow never overflows into opaque black
+        // artifacts on drivers or during Task Manager / UIPI compositing switches.
         for (src, dst) in self.readback.chunks_exact(4).zip(dst_bgra.chunks_exact_mut(4)) {
-            dst[0] = src[2];
-            dst[1] = src[1];
-            dst[2] = src[0];
-            dst[3] = src[3];
+            let a = src[3];
+            dst[0] = src[2].min(a);
+            dst[1] = src[1].min(a);
+            dst[2] = src[0].min(a);
+            dst[3] = a;
         }
         true
     }
@@ -1014,6 +1129,7 @@ struct WinOverlayConfig {
     pending_meow: Option<f64>,
     style_dirty: bool,
     cfg_dirty: bool,
+    re_enabled: bool,
     stopping: bool,
 }
 
@@ -1040,6 +1156,7 @@ impl KWinBridge {
             pending_meow: None,
             style_dirty: false,
             cfg_dirty: true,
+            re_enabled: true,
             stopping: false,
         }));
 
@@ -1081,8 +1198,15 @@ impl KWinBridge {
 
     pub fn set_enabled(&self, enabled: bool) {
         if let Ok(mut st) = self.state.lock() {
+            let turned_on = enabled && !st.enabled;
             st.enabled = enabled;
-            if !enabled {
+            if enabled {
+                if turned_on {
+                    st.re_enabled = true;
+                }
+                st.cfg_dirty = true;
+                st.style_dirty = true;
+            } else {
                 SystemCursorGuard::restore_all();
             }
         }
@@ -1181,20 +1305,170 @@ impl Drop for KWinBridge {
     }
 }
 
+/// Renders the interactive desktop ball of yarn (64x64 premultiplied BGRA) matching `Cat2D::paintYarnBall`.
+fn render_yarn_ball_bgra(dst: &mut [u8], spin: f64, red_look: bool) {
+    let smoothstep = |e0: f32, e1: f32, x: f32| -> f32 {
+        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let over = |d: [f32; 4], sr: f32, sg: f32, sb: f32, sa: f32| -> [f32; 4] {
+        let a = sa.clamp(0.0, 1.0);
+        let inv = 1.0 - a;
+        [
+            sr * a + d[0] * inv,
+            sg * a + d[1] * inv,
+            sb * a + d[2] * inv,
+            a + d[3] * inv,
+        ]
+    };
+
+    // Sample loose cubic Bezier yarn tail (38,46) -> (48,56) -> (52,42) -> (61,49)
+    let mut tail_pts = [(0.0f32, 0.0f32); 17];
+    for i in 0..=16 {
+        let t = i as f32 / 16.0;
+        let u = 1.0 - t;
+        let x = u * u * u * 38.0
+            + 3.0 * u * u * t * 48.0
+            + 3.0 * u * t * t * 52.0
+            + t * t * t * 61.0;
+        let y = u * u * u * 46.0
+            + 3.0 * u * u * t * 56.0
+            + 3.0 * u * t * t * 42.0
+            + t * t * t * 49.0;
+        tail_pts[i] = (x, y);
+    }
+
+    let (base_r, base_g, base_b) = if red_look {
+        (0.761f32, 0.227f32, 0.329f32) // #C23A54
+    } else {
+        (0.898f32, 0.706f32, 0.216f32) // #E5B437
+    };
+    let (dark_r, dark_g, dark_b) = if red_look {
+        (0.557f32, 0.133f32, 0.224f32) // #8E2239
+    } else {
+        (0.725f32, 0.541f32, 0.118f32) // #B98A1E
+    };
+
+    let spin_c = (spin as f32).cos();
+    let spin_s = (spin as f32).sin();
+    let groups: [(f32, f32, i32); 3] = [
+        (0.5f32.cos(), 0.5f32.sin(), 5),
+        ((-1.0f32).cos(), (-1.0f32).sin(), 4),
+        (2.2f32.cos(), 2.2f32.sin(), 4),
+    ];
+
+    for py in 0..YARN_SZ {
+        let y = py as f32 + 0.5;
+        for px in 0..YARN_SZ {
+            let x = px as f32 + 0.5;
+            let mut col = [0.0f32; 4];
+
+            // 1. Soft elliptical ground shadow
+            let sx = (x - 37.0) / 17.0;
+            let sy = (y - 47.5) / 5.5;
+            let sd = (sx * sx + sy * sy).sqrt();
+            let sa = (1.0 - smoothstep(0.78, 1.05, sd)) * 0.16;
+            if sa > 0.001 {
+                col = over(col, 0.0, 0.0, 0.0, sa);
+            }
+
+            // 2. Distance to loose yarn tail
+            let mut tail_d = 1e9f32;
+            if x >= 33.0 && y >= 37.0 {
+                for seg in tail_pts.windows(2) {
+                    let (ax, ay) = seg[0];
+                    let (bx, by) = seg[1];
+                    let bax = bx - ax;
+                    let bay = by - ay;
+                    let denom = (bax * bax + bay * bay).max(1e-4);
+                    let t = (((x - ax) * bax + (y - ay) * bay) / denom).clamp(0.0, 1.0);
+                    let dx = x - (ax + bax * t);
+                    let dy = y - (ay + bay * t);
+                    tail_d = tail_d.min(dx.hypot(dy));
+                }
+            }
+            let tail_halo_a = 1.0 - smoothstep(1.9, 2.8, tail_d);
+            if tail_halo_a > 0.001 {
+                col = over(col, 1.0, 1.0, 1.0, tail_halo_a);
+            }
+
+            // 3. White outline halo around sphere (r = 17.8)
+            let dx = x - 32.0;
+            let dy = y - 32.0;
+            let dist = dx.hypot(dy);
+            let halo_a = 1.0 - smoothstep(17.2, 18.3, dist);
+            if halo_a > 0.001 {
+                col = over(col, 1.0, 1.0, 1.0, halo_a);
+            }
+
+            // 4. Colored yarn tail stroke
+            let tail_a = 1.0 - smoothstep(0.75, 1.5, tail_d);
+            if tail_a > 0.001 {
+                col = over(col, base_r, base_g, base_b, tail_a);
+            }
+
+            // 5. Spherical yarn ball body + rotating curved strands (r = 16.0)
+            let body_a = 1.0 - smoothstep(15.4, 16.5, dist);
+            if body_a > 0.001 {
+                // Subtle spherical shading
+                let hl = (1.0 - ((dx + 5.5).hypot(dy + 5.5) / 17.0).clamp(0.0, 1.0)).powf(2.0);
+                let rim = ((dist / 16.0).clamp(0.0, 1.0)).powf(2.6) * 0.16;
+                let mut br = (base_r * (1.0 - rim) + 0.16 * hl).min(1.0);
+                let mut bg = (base_g * (1.0 - rim) + 0.14 * hl).min(1.0);
+                let mut bb = (base_b * (1.0 - rim) + 0.14 * hl).min(1.0);
+
+                // Rotate local coords by -spin so strands spin with roll
+                let rx = dx * spin_c + dy * spin_s;
+                let ry = -dx * spin_s + dy * spin_c;
+
+                let mut strand = 0.0f32;
+                for &(gc, gs, n) in &groups {
+                    let gx = rx * gc + ry * gs;
+                    let gy = -rx * gs + ry * gc;
+                    // Arch curve approximating QPainterPath quadTo(-r, -(y-5)) -> (0, -(y+7)) -> (0.7r, -(y-3))
+                    let curve_off = (gx * gx) * 0.036 - gx * 0.08;
+                    for i in 0..n {
+                        let target_y = -(3.0 + i as f32 * 3.2) + curve_off;
+                        let d_line = (gy - target_y).abs();
+                        let s = 1.0 - smoothstep(0.35, 1.15, d_line);
+                        if s > strand {
+                            strand = s;
+                        }
+                    }
+                }
+                if strand > 0.001 {
+                    let mix = strand * 0.85;
+                    br = br * (1.0 - mix) + dark_r * mix;
+                    bg = bg * (1.0 - mix) + dark_g * mix;
+                    bb = bb * (1.0 - mix) + dark_b * mix;
+                }
+                col = over(col, br, bg, bb, body_a);
+            }
+
+            let idx = ((py * YARN_SZ + px) * 4) as usize;
+            let a = (col[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+            let r = ((col[0].clamp(0.0, 1.0) * 255.0).round() as u8).min(a);
+            let g = ((col[1].clamp(0.0, 1.0) * 255.0).round() as u8).min(a);
+            let b = ((col[2].clamp(0.0, 1.0) * 255.0).round() as u8).min(a);
+            dst[idx] = b;
+            dst[idx + 1] = g;
+            dst[idx + 2] = r;
+            dst[idx + 3] = a;
+        }
+    }
+}
+
 /// Returns `true` when the companion should automatically hide itself and restore the native
-/// cursor: exclusive/borderless fullscreen games, fullscreen video players, screen lock, or any
-/// app that hides the system cursor.
-unsafe fn is_windows_suppressed(our_overlay_hwnd: HWND) -> bool {
+/// cursor: exclusive/borderless fullscreen games on the cursor's current monitor, fullscreen
+/// video players, screen lock, or any app that hides the system cursor.
+unsafe fn is_windows_suppressed(our_overlay_hwnd: HWND, yarn_hwnd: HWND, cursor_pt: POINT) -> bool {
     unsafe {
-        // 1. Official Windows notification state (D3D/Vulkan fullscreen games, lock screen, video)
+        // 1. Official Windows notification state (exclusive D3D/Vulkan fullscreen games, lock screen)
         let mut quns: QUERY_USER_NOTIFICATION_STATE = 0;
         if SHQueryUserNotificationState(&mut quns) == 0 {
             if matches!(
                 quns,
-                QUNS_NOT_PRESENT
-                    | QUNS_BUSY
-                    | QUNS_RUNNING_D3D_FULL_SCREEN
-                    | QUNS_PRESENTATION_MODE
+                QUNS_NOT_PRESENT | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
             ) {
                 return true;
             }
@@ -1207,9 +1481,10 @@ unsafe fn is_windows_suppressed(our_overlay_hwnd: HWND) -> bool {
             return true;
         }
 
-        // 3. Borderless fullscreen games/apps covering 100% of their monitor (excluding desktop/taskbar)
+        // 3. Multi-monitor aware borderless fullscreen check:
+        //    Only suppress if the foreground fullscreen window is on the SAME monitor as the cursor!
         let fg = GetForegroundWindow();
-        if !fg.is_null() && fg != our_overlay_hwnd {
+        if !fg.is_null() && fg != our_overlay_hwnd && fg != yarn_hwnd {
             let mut cls_buf = [0u16; 64];
             let len = GetClassNameW(fg, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
             let cls_name = String::from_utf16_lossy(&cls_buf[..len]);
@@ -1219,23 +1494,31 @@ unsafe fn is_windows_suppressed(our_overlay_hwnd: HWND) -> bool {
                     | "WorkerW"
                     | "Shell_TrayWnd"
                     | "Shell_SecondaryTrayWnd"
+                    | "TaskListThumbnailWnd"
+                    | "NotifyIconOverflowWindow"
+                    | "TopLevelWindowForOverflowXamlIsland"
+                    | "MultitaskingViewFrame"
+                    | "Xaml_WindowedPopupClass"
                     | "Windows.UI.Core.CoreWindow"
                     | "ApplicationFrameWindow"
+                    | "TaskManagerWindow"
+                    | "Zed::Window"
             ) || cls_name.starts_with("CatCursor");
 
             if !is_shell {
-                let mut wr = RECT {
-                    left: 0,
-                    top: 0,
-                    right: 0,
-                    bottom: 0,
-                };
-                if GetWindowRect(fg, &mut wr) != 0 {
-                    let hmon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-                    if !hmon.is_null() {
+                let fg_mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+                let cur_mon = MonitorFromPoint(cursor_pt, MONITOR_DEFAULTTONEAREST);
+                if !fg_mon.is_null() && fg_mon == cur_mon {
+                    let mut wr = RECT {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    };
+                    if GetWindowRect(fg, &mut wr) != 0 {
                         let mut mi: MONITORINFO = std::mem::zeroed();
                         mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-                        if GetMonitorInfoW(hmon, &mut mi) != 0 {
+                        if GetMonitorInfoW(fg_mon, &mut mi) != 0 {
                             let mr = mi.rcMonitor;
                             if wr.left <= mr.left
                                 && wr.top <= mr.top
@@ -1254,55 +1537,18 @@ unsafe fn is_windows_suppressed(our_overlay_hwnd: HWND) -> bool {
     }
 }
 
-fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<KWinEvent>) {
-    let engine = cat_engine_new();
-    let mut overlay_gl = OverlayGl::init();
-    let mut cursor_guard = SystemCursorGuard::new();
-
+unsafe fn create_top_down_dib(
+    screen_dc: HDC,
+    w: i32,
+    h: i32,
+) -> (HDC, HBITMAP, *mut core::ffi::c_void, *mut core::ffi::c_void) {
     unsafe {
-        let hinst = GetModuleHandleW(std::ptr::null());
-        let cls = wide("CatCursorOverlayWindow");
-        let wc = WNDCLASSW {
-            style: 0,
-            lpfnWndProc: Some(DefWindowProcW),
-            cbClsExtra: 0,
-            cbWndExtra: 0,
-            hInstance: hinst,
-            hIcon: std::ptr::null_mut(),
-            hCursor: std::ptr::null_mut(),
-            hbrBackground: std::ptr::null_mut(),
-            lpszMenuName: std::ptr::null(),
-            lpszClassName: cls.as_ptr(),
-        };
-        RegisterClassW(&wc);
-
-        let hwnd = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            cls.as_ptr(),
-            cls.as_ptr(),
-            WS_POPUP,
-            0,
-            0,
-            OVERLAY_W,
-            OVERLAY_H,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            hinst,
-            std::ptr::null(),
-        );
-        if hwnd.is_null() {
-            cat_engine_free(engine);
-            return;
-        }
-
-        // Create top-down 32-bit DIB section for UpdateLayeredWindow
-        let screen_dc = GetDC(std::ptr::null_mut());
         let mem_dc = CreateCompatibleDC(screen_dc);
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: OVERLAY_W,
-                biHeight: -OVERLAY_H, // top-down DIB
+                biWidth: w,
+                biHeight: -h, // top-down DIB
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: BI_RGB,
@@ -1323,7 +1569,76 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             std::ptr::null_mut(),
             0,
         );
+        if !dib_bits.is_null() {
+            std::ptr::write_bytes(dib_bits as *mut u8, 0, (w * h * 4) as usize);
+        }
         let old_bmp = SelectObject(mem_dc, hbmp as *mut _);
+        (mem_dc, hbmp, old_bmp, dib_bits)
+    }
+}
+
+fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<KWinEvent>) {
+    let engine = cat_engine_new();
+    let mut overlay_gl = OverlayGl::init();
+    let mut cursor_guard = SystemCursorGuard::new();
+
+    unsafe {
+        let hinst = GetModuleHandleW(std::ptr::null());
+        let cls = wide("CatCursorOverlayWindow");
+        let wc = WNDCLASSW {
+            style: 0,
+            lpfnWndProc: Some(overlay_wnd_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: hinst,
+            hIcon: std::ptr::null_mut(),
+            hCursor: std::ptr::null_mut(),
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: cls.as_ptr(),
+        };
+        RegisterClassW(&wc);
+
+        let ex_style =
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let hwnd = CreateWindowExW(
+            ex_style,
+            cls.as_ptr(),
+            cls.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            OVERLAY_W,
+            OVERLAY_H,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            hinst,
+            std::ptr::null(),
+        );
+        if hwnd.is_null() {
+            cat_engine_free(engine);
+            return;
+        }
+
+        let yarn_hwnd = CreateWindowExW(
+            ex_style,
+            cls.as_ptr(),
+            cls.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            YARN_SZ,
+            YARN_SZ,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            hinst,
+            std::ptr::null(),
+        );
+
+        let screen_dc = GetDC(std::ptr::null_mut());
+        let (mem_dc, hbmp, old_bmp, dib_bits) = create_top_down_dib(screen_dc, OVERLAY_W, OVERLAY_H);
+        let (yarn_dc, yarn_bmp, yarn_old_bmp, yarn_bits) =
+            create_top_down_dib(screen_dc, YARN_SZ, YARN_SZ);
 
         let mouse_hook: HHOOK = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), hinst, 0);
         let kbd_hook: HHOOK = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kbd_hook_proc), hinst, 0);
@@ -1339,8 +1654,23 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
 
         let mut last_tick = Instant::now();
         let mut last_suppress_check = Instant::now() - Duration::from_secs(1);
+        let mut last_topmost_check = Instant::now() - Duration::from_secs(1);
+        let mut last_gl_retry = Instant::now() - Duration::from_secs(2);
         let mut suppressed = false;
+        let mut was_active = false;
         let mut visible = false;
+        let mut yarn_visible = false;
+        let mut last_yarn_spin = f64::NAN;
+        let mut last_yarn_red = true;
+        let mut last_eff_size = -1.0f64;
+
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let src_pos = POINT { x: 0, y: 0 };
 
         loop {
             // Pump Win32 hook & window messages without blocking
@@ -1360,8 +1690,10 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 hide_typing,
                 allow_sleep,
                 toy,
+                look_red,
                 style_update,
                 cfg_dirty,
+                re_enabled,
                 yarn_toggle,
                 meow_opt,
             ) = {
@@ -1376,6 +1708,8 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 };
                 let cfg_d = st.cfg_dirty;
                 st.cfg_dirty = false;
+                let re_en = st.re_enabled;
+                st.re_enabled = false;
                 let yt = st.pending_yarn_toggle;
                 st.pending_yarn_toggle = false;
                 let m = st.pending_meow.take();
@@ -1389,8 +1723,10 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                     st.hide_typing,
                     st.allow_sleep,
                     st.toy,
+                    st.look_red,
                     style_u,
                     cfg_d,
+                    re_en,
                     yt,
                     m,
                 )
@@ -1400,16 +1736,24 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 break;
             }
 
+            let mut pt = POINT { x: 0, y: 0 };
+            GetCursorPos(&mut pt);
+
             if let Some(json) = style_update {
                 if let Ok(cstr) = CString::new(json) {
                     cat_engine_set_style_json(engine, cstr.as_ptr());
                 }
             }
-            if cfg_dirty {
+
+            // Per-monitor DPI scaling so the companion stays visually consistent across mixed-DPI displays
+            let dpi_scale = monitor_dpi_scale(pt);
+            let eff_size = (size_percent * dpi_scale).clamp(25.0, 195.0);
+            if cfg_dirty || (eff_size - last_eff_size).abs() > 0.25 {
+                last_eff_size = eff_size;
                 cat_engine_set_config(
                     engine,
                     CatConfig {
-                        size_percent,
+                        size_percent: eff_size,
                         opacity,
                         hide_pointer: hide_mode as u8,
                         show_dot: if show_dot { 1 } else { 0 },
@@ -1419,54 +1763,87 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                     },
                 );
             }
+
+            let vx = GetSystemMetrics(SM_XVIRTUALSCREEN) as f64;
+            let vy = GetSystemMetrics(SM_YVIRTUALSCREEN) as f64;
+            let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(800) as f64;
+            let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(600) as f64;
+
             if yarn_toggle {
                 let ys = cat_engine_yarn_state(engine);
                 if ys.present != 0 {
                     cat_engine_yarn_remove(engine);
                 } else {
-                    let vx = GetSystemMetrics(SM_XVIRTUALSCREEN) as f64;
-                    let vy = GetSystemMetrics(SM_YVIRTUALSCREEN) as f64;
-                    let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(800) as f64;
-                    let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(600) as f64;
-                    let mut pt = POINT { x: 0, y: 0 };
-                    GetCursorPos(&mut pt);
                     cat_engine_yarn_toss(engine, pt.x as f64, pt.y as f64, vx, vy, vx + vw, vy + vh);
                 }
             }
 
             let now_check = Instant::now();
-            if now_check.duration_since(last_suppress_check) >= Duration::from_millis(120) {
+            if re_enabled
+                || now_check.duration_since(last_suppress_check) >= Duration::from_millis(120)
+            {
                 last_suppress_check = now_check;
-                suppressed = is_windows_suppressed(hwnd);
+                suppressed = is_windows_suppressed(hwnd, yarn_hwnd, pt);
             }
 
             let active_now = enabled && !suppressed;
             cursor_guard.sync(if active_now { hide_mode } else { 0 });
 
             if !active_now {
+                was_active = false;
                 if visible {
                     ShowWindow(hwnd, SW_HIDE);
                     visible = false;
+                }
+                if yarn_visible && !yarn_hwnd.is_null() {
+                    ShowWindow(yarn_hwnd, SW_HIDE);
+                    yarn_visible = false;
                 }
                 std::thread::sleep(Duration::from_millis(45));
                 continue;
             }
 
-            if !visible {
-                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-                visible = true;
-            }
-
             let now = Instant::now();
+            let just_activated = !was_active || re_enabled;
+            was_active = true;
+            if just_activated {
+                // Drain stale keystrokes/clicks accumulated while disabled and snap the companion
+                // right next to the cursor so toggling Off -> Close -> Reopen -> On always works!
+                let hs = hook_state();
+                let _ = hs.typing_events.swap(0, Ordering::Relaxed);
+                let _ = hs.left_clicks.swap(0, Ordering::Relaxed);
+                let _ = hs.right_clicks.swap(0, Ordering::Relaxed);
+                let _ = hs.middle_clicks.swap(0, Ordering::Relaxed);
+                let _ = hs.scroll_ticks.swap(0, Ordering::Relaxed);
+                let _ = hs.volume_events.swap(0, Ordering::Relaxed);
+                cat_engine_jump(engine, pt.x as f64, pt.y as f64);
+                last_tick = now;
+            }
             let dt = now.duration_since(last_tick).as_secs_f64().clamp(0.001, 0.05);
             last_tick = now;
 
-            let mut pt = POINT { x: 0, y: 0 };
-            GetCursorPos(&mut pt);
             let hs = hook_state();
             let vol_hits = hs.volume_events.swap(0, Ordering::Relaxed);
             let min_hits = hs.win_minimized.swap(0, Ordering::Relaxed);
             let res_hits = hs.win_restored.swap(0, Ordering::Relaxed);
+            let l_clicks = hs.left_clicks.swap(0, Ordering::Relaxed) as i32;
+            let r_clicks = hs.right_clicks.swap(0, Ordering::Relaxed) as i32;
+            let m_clicks = hs.middle_clicks.swap(0, Ordering::Relaxed) as i32;
+
+            // Keep multi-monitor virtual desktop bounds fresh and allow grabbing / dismissing the yarn ball
+            let ys_pre = cat_engine_yarn_state(engine);
+            if ys_pre.present != 0 {
+                cat_engine_yarn_set_bounds(engine, vx, vy, vx + vw, vy + vh);
+                if (l_clicks > 0 || r_clicks > 0)
+                    && cat_engine_yarn_hit_test(engine, pt.x as f64, pt.y as f64) != 0
+                {
+                    if l_clicks > 0 {
+                        cat_engine_yarn_grab(engine);
+                    } else if r_clicks > 0 {
+                        cat_engine_yarn_remove(engine);
+                    }
+                }
+            }
 
             let mut input = CatMouseInput::default();
             input.screen_x = pt.x as f64;
@@ -1474,9 +1851,9 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             input.left = u8::from(hs.left_down.load(Ordering::Relaxed));
             input.right = u8::from(hs.right_down.load(Ordering::Relaxed));
             input.other = u8::from(hs.middle_down.load(Ordering::Relaxed));
-            input.left_clicks = hs.left_clicks.swap(0, Ordering::Relaxed) as i32;
-            input.right_clicks = hs.right_clicks.swap(0, Ordering::Relaxed) as i32;
-            input.other_clicks = hs.middle_clicks.swap(0, Ordering::Relaxed) as i32;
+            input.left_clicks = l_clicks;
+            input.right_clicks = r_clicks;
+            input.other_clicks = m_clicks;
             input.scroll = hs.scroll_ticks.swap(0, Ordering::Relaxed) as f64;
             input.typed = u8::from(hs.typing_events.swap(0, Ordering::Relaxed) > 0);
             input.dragging_window = u8::from(hs.win_dragging.load(Ordering::Relaxed));
@@ -1498,19 +1875,32 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 let _ = events_tx.send(KWinEvent::SoundCue(frame.cue, frame.animal as i32));
             }
 
-            if !dib_bits.is_null() {
-                if let Some(ref mut gl) = overlay_gl {
-                    let slice = std::slice::from_raw_parts_mut(
-                        dib_bits as *mut u8,
-                        (OVERLAY_W * OVERLAY_H * 4) as usize,
-                    );
-                    let center_x = frame.quad_left + frame.quad_width * 0.5;
-                    let center_y = frame.quad_top + frame.quad_height * 0.5;
-                    let win_left = (center_x - OVERLAY_W as f64 * 0.5).round() as i32;
-                    let win_top = (center_y - OVERLAY_H as f64 * 0.5).round() as i32;
-                    let draw_dot = frame.show_dot != 0 && hide_mode > 0;
+            // Lazily recover WGL context if a GPU driver reset / Studio reopen invalidated it
+            if overlay_gl.is_none()
+                && (just_activated || now.duration_since(last_gl_retry) >= Duration::from_millis(500))
+            {
+                last_gl_retry = now;
+                overlay_gl = OverlayGl::init();
+            }
 
-                    if gl.render_frame(
+            // Update companion layered window (ALWAYS UpdateLayeredWindow BEFORE ShowWindow!)
+            let want_body_visible = frame.alpha > 0.005 || frame.spark_count > 0;
+            let mut rendered_ok = false;
+            if want_body_visible && !dib_bits.is_null() {
+                let slice = std::slice::from_raw_parts_mut(
+                    dib_bits as *mut u8,
+                    (OVERLAY_W * OVERLAY_H * 4) as usize,
+                );
+                let center_x = frame.quad_left + frame.quad_width * 0.5;
+                let center_y = frame.quad_top + frame.quad_height * 0.5;
+                let win_left = (center_x - OVERLAY_W as f64 * 0.5).round() as i32;
+                let win_top = (center_y - OVERLAY_H as f64 * 0.5).round() as i32;
+                let draw_dot = frame.show_dot != 0 && hide_mode > 0;
+
+                // If WGL context became invalid (e.g., after Studio WGL teardown on some drivers),
+                // recreate it immediately once so the companion never vanishes.
+                let mut frame_rendered = overlay_gl.as_mut().is_some_and(|gl| {
+                    gl.render_frame(
                         engine,
                         &frame,
                         win_left as f32,
@@ -1520,35 +1910,127 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                         draw_dot,
                         opacity as f32,
                         slice,
-                    ) {
-                        let win_pos = POINT {
-                            x: win_left,
-                            y: win_top,
-                        };
-                        let src_pos = POINT { x: 0, y: 0 };
-                        let sz = SIZE {
-                            cx: OVERLAY_W,
-                            cy: OVERLAY_H,
-                        };
-                        let blend = BLENDFUNCTION {
-                            BlendOp: AC_SRC_OVER as u8,
-                            BlendFlags: 0,
-                            SourceConstantAlpha: 255,
-                            AlphaFormat: AC_SRC_ALPHA as u8,
-                        };
-                        let _ = UpdateLayeredWindow(
-                            hwnd,
-                            screen_dc,
-                            &win_pos,
-                            &sz,
-                            mem_dc,
-                            &src_pos,
-                            0 as COLORREF,
-                            &blend,
-                            ULW_ALPHA,
-                        );
+                    )
+                });
+                if !frame_rendered {
+                    overlay_gl = OverlayGl::init();
+                    last_gl_retry = now;
+                    frame_rendered = overlay_gl.as_mut().is_some_and(|gl| {
+                        gl.render_frame(
+                            engine,
+                            &frame,
+                            win_left as f32,
+                            win_top as f32,
+                            pt.x as f32,
+                            pt.y as f32,
+                            draw_dot,
+                            opacity as f32,
+                            slice,
+                        )
+                    });
+                }
+
+                if frame_rendered {
+                    let win_pos = POINT {
+                        x: win_left,
+                        y: win_top,
+                    };
+                    let sz = SIZE {
+                        cx: OVERLAY_W,
+                        cy: OVERLAY_H,
+                    };
+                    if UpdateLayeredWindow(
+                        hwnd,
+                        screen_dc,
+                        &win_pos,
+                        &sz,
+                        mem_dc,
+                        &src_pos,
+                        0 as COLORREF,
+                        &blend,
+                        ULW_ALPHA,
+                    ) != 0
+                    {
+                        rendered_ok = true;
                     }
                 }
+            }
+
+            if rendered_ok {
+                if !visible {
+                    let _ = SetWindowPos(
+                        hwnd,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE
+                            | SWP_NOSIZE
+                            | SWP_NOACTIVATE
+                            | SWP_SHOWWINDOW
+                            | SWP_NOOWNERZORDER
+                            | SWP_NOSENDCHANGING,
+                    );
+                    visible = true;
+                    last_topmost_check = now;
+                } else if now.duration_since(last_topmost_check) >= Duration::from_millis(60) {
+                    last_topmost_check = now;
+                    keep_overlay_topmost(hwnd, yarn_hwnd, yarn_visible, false);
+                }
+            } else if visible {
+                ShowWindow(hwnd, SW_HIDE);
+                visible = false;
+            }
+
+            // Update interactive desktop yarn ball layered window
+            let ys = cat_engine_yarn_state(engine);
+            if ys.present != 0 && !yarn_hwnd.is_null() && !yarn_bits.is_null() {
+                if !yarn_visible
+                    || last_yarn_red != look_red
+                    || !last_yarn_spin.is_finite()
+                    || (ys.spin - last_yarn_spin).abs() > 0.005
+                {
+                    let yslice = std::slice::from_raw_parts_mut(
+                        yarn_bits as *mut u8,
+                        (YARN_SZ * YARN_SZ * 4) as usize,
+                    );
+                    render_yarn_ball_bgra(yslice, ys.spin, look_red);
+                    last_yarn_spin = ys.spin;
+                    last_yarn_red = look_red;
+                }
+                let y_pos = POINT {
+                    x: ys.x.round() as i32 - YARN_SZ / 2,
+                    y: ys.y.round() as i32 - YARN_SZ / 2,
+                };
+                let y_sz = SIZE {
+                    cx: YARN_SZ,
+                    cy: YARN_SZ,
+                };
+                if UpdateLayeredWindow(
+                    yarn_hwnd,
+                    screen_dc,
+                    &y_pos,
+                    &y_sz,
+                    yarn_dc,
+                    &src_pos,
+                    0 as COLORREF,
+                    &blend,
+                    ULW_ALPHA,
+                ) != 0
+                {
+                    if !yarn_visible {
+                        ShowWindow(yarn_hwnd, SW_SHOWNOACTIVATE);
+                        yarn_visible = true;
+                        keep_overlay_topmost(hwnd, yarn_hwnd, true, true);
+                    }
+                } else if yarn_visible {
+                    ShowWindow(yarn_hwnd, SW_HIDE);
+                    yarn_visible = false;
+                }
+            } else if yarn_visible && !yarn_hwnd.is_null() {
+                ShowWindow(yarn_hwnd, SW_HIDE);
+                yarn_visible = false;
             }
 
             let sleep_ms = match frame.want_fps {
@@ -1567,6 +2049,12 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         }
         if !kbd_hook.is_null() {
             UnhookWindowsHookEx(kbd_hook);
+        }
+        SelectObject(yarn_dc, yarn_old_bmp);
+        DeleteObject(yarn_bmp as *mut _);
+        DeleteDC(yarn_dc);
+        if !yarn_hwnd.is_null() {
+            DestroyWindow(yarn_hwnd);
         }
         SelectObject(mem_dc, old_bmp);
         DeleteObject(hbmp as *mut _);

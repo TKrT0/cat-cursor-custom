@@ -1,126 +1,119 @@
-# Cat Cursor for KDE Plasma 6 (Wayland)
+# Cat Cursor (Linux KDE Plasma 6 & Windows 10/11)
 
-An animated animal & superhero cursor companion built natively for **KDE Plasma 6 / KWin (Wayland)**, powered by a **Rust** physics and animation core, a **KWin 6 OpenGL/GLSL** compositor effect, and a modern **Qt Quick 6** frameless CSD Studio app.
+An animated animal & superhero cursor companion built natively in **Rust** for **Linux (KDE Plasma 6 / Wayland)** and **Windows 10 / 11**, powered by a shared physics & procedural animation core (`catcursor-core`), GPU **OpenGL / GLSL SDF** rendering, and a unified GPU-accelerated **GPUI Atelier Studio**.
 
 > **Origin & Attribution**
-> This project is an independent native Linux / KDE Plasma 6 port inspired by [**brocketdesign/cat-cursor**](https://github.com/brocketdesign/cat-cursor) (originally created for macOS and Windows). The character designs, procedural rig/animation concepts, multi-language strings, and sound effects originate from the upstream `brocketdesign/cat-cursor` project; the Rust simulation engine (`catcursor-core`), KWin 6 compositor plugin (`kwin-effect`), GLSL shaders, and Qt Quick 6 Studio (`app`) were built natively for Linux and KDE Plasma 6.
+> This project is an independent cross-platform native port inspired by [**brocketdesign/cat-cursor**](https://github.com/brocketdesign/cat-cursor). The original character roster, procedural animation concepts, multi-language packs, and sound assets originate from upstream `brocketdesign/cat-cursor`; the Rust simulation engine (`catcursor-core`), KWin 6 Wayland compositor plugin (`kwin-effect`), native Win32/OpenGL 3.3 Core layered overlay (`win_backend`), GLSL SDF & particle shaders, and GPUI Atelier Studio (`catcursor-studio`) were engineered from scratch for Linux and Windows. Existing custom styles and community language packs from `brocketdesign/cat-cursor` are imported automatically.
 
 ---
 
 ## Features
 
-### Full Mouse, Pointer & Window Behavior
-- **Smart Pointer Mode (Default):** Hides only the standard arrow and busy spinner while automatically revealing native system cursors for **window resize borders/corners, text I-beam, pointing hands, move/grab handles, drag-and-drop, crosshairs, zoom, and forbidden states** — smoothly shrinking the companion out of the way (`62%`) so precision work is never obstructed.
-- **Window Lifecycle & Chrome Awareness:**
-  - **Maximize / Restore:** Stretches excitedly when maximizing a window and perks up when restoring.
-  - **Minimize / Unminimize:** Neatly sits/tucks down when minimizing a window and wakes when unminimizing.
-  - **Interactive Window Move & Resize:** Pulls with both paws (`Drag`) while moving a window and shrinks politely out of the way while resizing or hovering over window titlebars (Minimize / Maximize / Close buttons).
-  - **App Launch Feedback:** Listens to KWin startup notifications (`startupAdded` / `startupRemoved`) and plays the spinning loading animation while applications open.
-  - **Respectful Auto-Suppression:** Automatically hides both the companion and guide dot when fullscreen games or video players hide the cursor (`isBlank`), while the screen is locked, or when KDE Color Picker is active.
-- **Complete Input Coverage:** Left, right, middle, and side/extra mouse buttons; drag; vertical & horizontal scroll (respecting natural/inverted scroll); touchpad pinch/swipe gestures; touchscreens; and graphics tablet/stylus hover, tip press, and barrel buttons. Pure modifier keys (`Ctrl`, `Alt`, `Shift`, `Meta`) are ignored for hide-while-typing so keyboard+mouse shortcuts work uninterrupted.
+### Native Cross-Platform Engine (Linux + Windows 10/11)
+- **Shared Rust Core (`catcursor-core`):** 60 FPS spring physics, 17 procedural animations, superhero particle emitters, and throwable yarn-ball simulation shared identically between Linux and Windows.
+- **Multi-Monitor & Mixed-DPI Aware:**
+  - **Windows 10/11:** Per-Monitor DPI Awareness V2 (`SetProcessDpiAwarenessContext`), dynamic per-monitor DPI scaling, negative-coordinate virtual desktop support, and per-monitor fullscreen detection (a fullscreen game or video on Monitor 2 will not hide your companion while you work on Monitor 1).
+  - **Linux (KDE Plasma 6 / Wayland):** Per-output `RenderViewport` scaling, dirty-rect multi-screen compositing, virtual desktop yarn bounds across monitors, and per-monitor fullscreen suppression.
+- **Smart Pointer & Respectful Auto-Suppression:**
+  - **Smart Pointer Mode (Default):** Hides the standard arrow while keeping precision cursors visible (resize borders, text I-beam, hands, crosshairs, etc.) and smoothly shrinking the companion (`62%`) out of the way.
+  - **Automatic Game & Fullscreen Hiding:** Automatically hides the companion and restores the native cursor in exclusive/borderless fullscreen games, fullscreen video players, lock screens, or whenever an app hides the system cursor (`CURSOR_SHOWING` / `isBlank`).
+  - **Window & Input Reactions:** Reacts to left/right/middle clicks, drags, scroll wheels, typing (auto-fade while typing, ignoring modifier-only shortcuts), window move/minimize/restore, app launches (KWin), shake-to-purr / dizzy-fall gestures, and volume changes.
 
 ### Characters, Shaders & Interactive Studio
-- **18 Built-in Characters:** Midnight, Marmalade, Tuxedo, Calico, Siamese, Smoke, Fox, Bunny, Bear, Puppy, Santa Paws, Emoji/Picture sticker mode, plus **6 Superheroes** (*Voltpaw, Emberfox, Frostbun, Bouldor, Duskclaw, Novahound*) with GPU-batched particle powers (lightning, fire, ice, quake, shadow, stardust).
-- **Custom Style Studio (Qt Quick 6 Frameless CSD):**
-  - Integrated custom client-side titlebar (native Wayland drag-to-move, double-click maximize, 8-edge resize, and custom window controls).
-  - Obsidian Dark & Warm Light themes with Crimson Yarn and Gold accents.
-  - Live 60 FPS OpenGL character preview stage — click to paw-tap, scroll to roll, drag horizontally to rotate, or test any animation.
-  - Full customization of coat patterns, colors, proportions, accessories, hero powers, custom emojis, or PNG/JPEG stickers, plus a **Surprise Me** generator.
-- **Playful Touches & Audio:** Throwable interactive desktop yarn ball, idle toys (yarn, wind-up mouse, feather, plush fish), gentle/hard shake reactions (purr / dizzy fall), PipeWire/PulseAudio sound effects, and volume-change speech bubbles.
-- **KDE Integration:** Native `KStatusNotifierItem` system tray, global Wayland shortcut (`Ctrl+Alt+Shift+C` via `KGlobalAccel`), D-Bus API (`org.kde.kwin.CatCursor`), and 5 languages (`English`, `Español`, `Français`, `日本語`, `简体中文`).
+- **18 Built-in Companions:** Midnight, Marmalade, Tuxedo, Calico, Siamese, Smoke, Fox, Bunny, Bear, Puppy, Santa Paws, Emoji/Picture sticker mode, plus **6 Superheroes** (*Voltpaw, Emberfox, Frostbun, Bouldor, Duskclaw, Novahound*) with GPU-batched particle powers (lightning, fire, ice, quake, shadow, stardust).
+- **Atelier GPUI Studio (`cat-cursor`):**
+  - GPU-accelerated frameless window with native drag, Aero Snap / Wayland move, double-click maximize, and 8-edge resize.
+  - Full-bleed 60 FPS live OpenGL character stage — click to paw-tap, scroll to roll, drag horizontally to rotate, or preview any animation.
+  - Inspector for proportions, coat patterns, custom 2D HSV + HEX color picker, accessories, hero powers, custom emojis/PNG stickers, **Surprise Me** generator, and **`Ctrl+K` Command Palette**.
+  - On-demand tray lifecycle: closing the Studio window releases UI/GPU memory while keeping the desktop companion, system tray, audio, and global shortcut (`Ctrl+Alt+Shift+C`) active.
+- **Interactive Yarn Ball & Audio:** Throw, grab, fling, and bounce the desktop yarn ball across all connected monitors (right-click to put away); includes PipeWire/PulseAudio (Linux) and WinMM (Windows) sound effects, idle toys, and 5 built-in languages (`English`, `Español`, `Français`, `日本語`, `简体中文`).
 
 ---
 
-## Requirements
+## Download & Install
 
-- **Desktop Environment:** KDE Plasma 6 with KWin (Wayland, OpenGL compositing)
-- **Build Tools:** Rust (`cargo`), CMake ≥ 3.24, C++23 compiler (GCC/Clang), `extra-cmake-modules`, `pkg-config`
-- **Libraries:** KWin 6 development headers, Qt 6 (`Base`, `Declarative/Quick`, `Svg`), KDE Frameworks 6 (`Config`, `CoreAddons`, `WindowSystem`, `GlobalAccel`, `StatusNotifierItem`), `libepoxy`, `libpulse` (PulseAudio / PipeWire-Pulse)
+### Windows 10 / 11 (Pre-built Releases)
+Download the latest release from [**GitHub Releases**](https://github.com/TKrT0/cat-cursor-kde/releases):
 
-### Installing Dependencies
+- **Installer (Recommended):** `CatCursor-Setup-x64-*.exe` — zero-UAC per-user install to `%LOCALAPPDATA%\CatCursor` with optional Start with Windows tray autostart and clean uninstaller.
+- **Portable:** `CatCursor-Portable-win-x64.zip` — extract and run `cat-cursor.exe` directly.
 
-#### Arch Linux / CachyOS / EndeavourOS
+### Linux — KDE Plasma 6 (Wayland)
+
+#### Dependencies
+
+**Arch Linux / CachyOS / EndeavourOS**
 ```bash
 sudo pacman -S --needed rust cmake extra-cmake-modules pkgconf \
-  kwin qt6-base qt6-declarative qt6-svg \
-  kglobalaccel kstatusnotifieritem libpulse libepoxy librsvg
+  kwin libpulse libepoxy vulkan-icd-loader wayland librsvg
 ```
 
-#### Fedora KDE
+**Fedora KDE**
 ```bash
 sudo dnf install rust cargo cmake extra-cmake-modules pkgconf-pkg-config \
-  kwin-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel \
-  kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kwindowsystem-devel \
-  kf6-kglobalaccel-devel kf6-kstatusnotifieritem-devel \
-  pulseaudio-libs-devel libepoxy-devel librsvg2-tools
+  kwin-devel pulseaudio-libs-devel libepoxy-devel vulkan-loader \
+  wayland-devel librsvg2-tools
 ```
 
-#### Debian / Ubuntu / Kubuntu (Plasma 6)
+**Debian / Ubuntu / Kubuntu (Plasma 6)**
 ```bash
 sudo apt install cargo rustc cmake extra-cmake-modules pkg-config \
-  kwin-dev qt6-base-dev qt6-declarative-dev libqt6svg6-dev \
-  libkf6config-dev libkf6coreaddons-dev libkf6windowsystem-dev \
-  libkf6globalaccel-dev libkf6statusnotifieritem-dev \
-  libpulse-dev libepoxy-dev librsvg2-bin
+  kwin-dev libpulse-dev libepoxy-dev libvulkan1 libwayland-dev librsvg2-bin
 ```
 
-#### openSUSE Tumbleweed
+**openSUSE Tumbleweed**
 ```bash
 sudo zypper install rust cargo cmake extra-cmake-modules pkgconf \
-  kwin6-devel qt6-base-devel qt6-declarative-devel qt6-svg-devel \
-  kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kwindowsystem-devel \
-  kf6-kglobalaccel-devel kf6-kstatusnotifieritem-devel \
-  libpulse-devel libepoxy-devel rsvg-convert
+  kwin6-devel libpulse-devel libepoxy-devel libvulkan1 wayland-devel rsvg-convert
 ```
 
----
-
-## Build & Install
-
+#### Build & Install from Source (Linux)
 ```bash
 git clone https://github.com/TKrT0/cat-cursor-kde.git
 cd cat-cursor-kde
 
-# Build and run Rust unit tests
+# Build Rust workspace, run core unit tests, and build the KWin 6 effect
 ./build.sh
 
-# Build and install system-wide (KWin effect + cat-cursor app + desktop icon)
+# Install system-wide (KWin effect + cat-cursor GPUI Studio + desktop icon)
 ./build.sh --install
 ```
 
-After installation, launch **Cat Cursor** from your application menu or terminal:
+Launch **Cat Cursor** from your application menu or run:
 ```bash
-cat-cursor
+cat-cursor              # Open Atelier Studio + activate companion
+cat-cursor --background # Start silently in the system tray
 ```
 
-> The KWin effect is **not** enabled by default on login. Opening `cat-cursor` loads and activates it, and quitting from the system tray cleanly unloads the effect and restores your standard cursor.
+> The KWin effect is **not** forced on login unless you enable **Start with system** in Studio. Quitting from the system tray cleanly unloads the effect and restores your native cursor.
 
-### Arch Linux Package (`PKGBUILD`)
+#### Arch Linux Package (`PKGBUILD`)
 ```bash
 cd packaging
 makepkg -si
 ```
 
-### Windows 10 / 11 (Native Win32 Overlay + GPUI Studio + Installer)
-Cat Cursor shares the same Rust core (`catcursor-core`), Atelier GPUI Studio, GLSL SDF shaders, sounds, and language packs natively on Windows 10/11 (with automatic import of custom styles & community language packs from upstream `brocketdesign/cat-cursor`):
-
-```powershell
-# Build release binary, Portable ZIP, and Inno Setup installer (CatCursor-Setup-x64-*.exe)
-.\packaging\windows\build-windows.ps1
-```
-
-Or trigger the **Build & Package (Linux + Windows)** workflow in GitHub Actions (`.github/workflows/build.yml`) to download the pre-built `CatCursor-Setup-x64-*.exe` installer and `CatCursor-Portable-win-x64.zip`.
-
-### Uninstall
+#### Uninstall (Linux)
 ```bash
 ./uninstall.sh
 ```
 
+### Build from Source on Windows 10 / 11
+Requires Rust (`msvc` toolchain), Windows 10/11 SDK (`fxc.exe` for GPUI shaders), and optionally Inno Setup 6 (`iscc`) for the installer:
+
+```powershell
+.\packaging\windows\build-windows.ps1
+```
+
+Outputs `CatCursor-Portable-win-x64.zip` and `CatCursor-Setup-x64-*.exe` into `dist\`.
+
 ---
 
-## CLI & D-Bus Control
+## CLI, Shortcut & D-Bus Control
 
-You can control the live KWin effect directly via `./catcursor-ctl.sh` or `qdbus6`:
+Global toggle shortcut (Linux Wayland & Windows): **`Ctrl + Alt + Shift + C`**
+
+On KDE Plasma 6, you can also control the live KWin effect via `./catcursor-ctl.sh` or `qdbus6`:
 
 ```bash
 ./catcursor-ctl.sh toggle                 # Pause / resume companion
@@ -132,28 +125,26 @@ You can control the live KWin effect directly via `./catcursor-ctl.sh` or `qdbus
 ./catcursor-ctl.sh debug                  # Inspect live KWin effect counters
 ```
 
-Global Wayland shortcut: **`Ctrl + Alt + Shift + C`** (configurable in KDE System Settings → Shortcuts).
-
 ---
 
-## Architecture
+## Architecture & Performance
 
-For a detailed breakdown of CPU/GPU optimizations, memory budgets, adaptive FPS, fullscreen game suppression, and profiling commands on both Linux and Windows, see [PERFORMANCE.md](PERFORMANCE.md).
+See [PERFORMANCE.md](PERFORMANCE.md) for CPU/GPU optimization details, memory budgets, adaptive FPS (`60/30/15 Hz`), fullscreen suppression architecture, and profiling guides on both Linux and Windows.
 
 ```text
-├── crates/catcursor-core/   # Rust FFI simulation engine (spring physics, poses, rigs, powers, yarn)
-├── kwin-effect/             # KWin 6 C++ compositor plugin (InputEventSpy, window hooks, OpenGL/GLSL)
-├── app/                     # Qt Quick 6 frameless CSD Studio app, tray icon, PipeWire/Pulse audio
-├── shaders/                 # GLSL 330 core / 300 es SDF character, particle spark, dot & texture shaders
-├── shared/                  # Shared C ABI header and 2D vector FX renderer (toys, bubbles, stickers, yarn)
-├── assets/                  # Localized JSON language packs and WAV sound effects
-└── packaging/               # Desktop entry, SVG app icon, and Arch Linux PKGBUILD
+├── crates/catcursor-core/   # Shared Rust FFI simulation core (physics, poses, rigs, powers, yarn)
+├── crates/catcursor-studio/ # Cross-platform GPUI Atelier Studio, system tray, audio & Win32 overlay
+├── kwin-effect/             # KDE Plasma 6 KWin C++ compositor effect (InputEventSpy, GLSL)
+├── shaders/                 # GLSL 330 core / 300 es SDF character, spark particle, dot & tex shaders
+├── shared/                  # Shared C ABI header and 2D vector FX renderer (toys, bubbles, yarn)
+├── assets/                  # Embedded JSON language packs (5 locales) and WAV sound effects
+└── packaging/               # Desktop entry, icons, Arch PKGBUILD, Windows Inno Setup & build scripts
 ```
 
 ---
 
 ## Credits & License
 
-- **Original Concept & Upstream Project:** [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor) — original macOS/Windows application, character roster, procedural animation design, language packs, and sound assets.
-- **KDE Plasma 6 / Wayland Port:** Rust core (`catcursor-core`), KWin 6 OpenGL/GLSL compositor plugin, full KWin mouse/cursor/window integration, and Qt Quick 6 CSD Studio.
+- **Original Concept & Upstream Project:** [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor) — original character designs, procedural animation concepts, language packs, and audio assets.
+- **Cross-Platform Linux & Windows Port:** [TKrT0/cat-cursor-kde](https://github.com/TKrT0/cat-cursor-kde) — Rust core (`catcursor-core`), GPUI Atelier Studio (`catcursor-studio`), KWin 6 Wayland plugin (`kwin-effect`), and native Win32/OpenGL overlay.
 - Licensed under the **MIT License** — see [LICENSE](LICENSE).

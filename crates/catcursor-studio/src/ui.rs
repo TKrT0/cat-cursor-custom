@@ -1741,104 +1741,135 @@ impl CatStudioView {
     }
 
     fn render_resize_edges(&self, is_maximized: bool) -> impl IntoElement {
-        if is_maximized {
+        #[cfg(target_os = "windows")]
+        {
+            let _ = is_maximized;
             return div();
         }
-        let edge = px(5.0);
-        let corner = px(11.0);
+        #[cfg(not(target_os = "windows"))]
+        {
+            if is_maximized {
+                return div();
+            }
+            let edge = px(5.0);
+            let corner = px(11.0);
+            div()
+                .absolute()
+                .inset_0()
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(corner)
+                        .bottom(corner)
+                        .w(edge)
+                        .cursor(CursorStyle::ResizeLeftRight)
+                        .on_mouse_down(MouseButton::Left, |_, w, _| {
+                            w.start_window_resize(ResizeEdge::Left)
+                        }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .right_0()
+                        .top(corner)
+                        .bottom(corner)
+                        .w(edge)
+                        .cursor(CursorStyle::ResizeLeftRight)
+                        .on_mouse_down(MouseButton::Left, |_, w, _| {
+                            w.start_window_resize(ResizeEdge::Right)
+                        }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(corner)
+                        .right(corner)
+                        .h(edge)
+                        .cursor(CursorStyle::ResizeUpDown)
+                        .on_mouse_down(MouseButton::Left, |_, w, _| {
+                            w.start_window_resize(ResizeEdge::Top)
+                        }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left(corner)
+                        .right(corner)
+                        .h(edge)
+                        .cursor(CursorStyle::ResizeUpDown)
+                        .on_mouse_down(MouseButton::Left, |_, w, _| {
+                            w.start_window_resize(ResizeEdge::Bottom)
+                        }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size(corner)
+                        .cursor(CursorStyle::ResizeUpLeftDownRight)
+                        .on_mouse_down(MouseButton::Left, |_, w, _| {
+                            w.start_window_resize(ResizeEdge::TopLeft)
+                        }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .size(corner)
+                        .cursor(CursorStyle::ResizeUpRightDownLeft)
+                        .on_mouse_down(MouseButton::Left, |_, w, _| {
+                            w.start_window_resize(ResizeEdge::TopRight)
+                        }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .size(corner)
+                        .cursor(CursorStyle::ResizeUpRightDownLeft)
+                        .on_mouse_down(MouseButton::Left, |_, w, _| {
+                            w.start_window_resize(ResizeEdge::BottomLeft)
+                        }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .right_0()
+                        .size(corner)
+                        .cursor(CursorStyle::ResizeUpLeftDownRight)
+                        .on_mouse_down(MouseButton::Left, |_, w, _| {
+                            w.start_window_resize(ResizeEdge::BottomRight)
+                        }),
+                )
+        }
+    }
+
+    fn render_drag_spacer(is_maximized: bool) -> Div {
+        let top_gap = if is_maximized { px(0.0) } else { px(5.0) };
         div()
-            .absolute()
-            .inset_0()
+            .flex_1()
+            .min_w(px(16.0))
+            .h_full()
+            .pt(top_gap)
+            .flex()
             .child(
                 div()
-                    .absolute()
-                    .left_0()
-                    .top(corner)
-                    .bottom(corner)
-                    .w(edge)
-                    .cursor(CursorStyle::ResizeLeftRight)
-                    .on_mouse_down(MouseButton::Left, |_, w, _| {
-                        w.start_window_resize(ResizeEdge::Left)
-                    }),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .right_0()
-                    .top(corner)
-                    .bottom(corner)
-                    .w(edge)
-                    .cursor(CursorStyle::ResizeLeftRight)
-                    .on_mouse_down(MouseButton::Left, |_, w, _| {
-                        w.start_window_resize(ResizeEdge::Right)
-                    }),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left(corner)
-                    .right(corner)
-                    .h(edge)
-                    .cursor(CursorStyle::ResizeUpDown)
-                    .on_mouse_down(MouseButton::Left, |_, w, _| {
-                        w.start_window_resize(ResizeEdge::Top)
-                    }),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .left(corner)
-                    .right(corner)
-                    .h(edge)
-                    .cursor(CursorStyle::ResizeUpDown)
-                    .on_mouse_down(MouseButton::Left, |_, w, _| {
-                        w.start_window_resize(ResizeEdge::Bottom)
-                    }),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size(corner)
-                    .cursor(CursorStyle::ResizeUpLeftDownRight)
-                    .on_mouse_down(MouseButton::Left, |_, w, _| {
-                        w.start_window_resize(ResizeEdge::TopLeft)
-                    }),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .size(corner)
-                    .cursor(CursorStyle::ResizeUpRightDownLeft)
-                    .on_mouse_down(MouseButton::Left, |_, w, _| {
-                        w.start_window_resize(ResizeEdge::TopRight)
-                    }),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .size(corner)
-                    .cursor(CursorStyle::ResizeUpRightDownLeft)
-                    .on_mouse_down(MouseButton::Left, |_, w, _| {
-                        w.start_window_resize(ResizeEdge::BottomLeft)
-                    }),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .right_0()
-                    .size(corner)
-                    .cursor(CursorStyle::ResizeUpLeftDownRight)
-                    .on_mouse_down(MouseButton::Left, |_, w, _| {
-                        w.start_window_resize(ResizeEdge::BottomRight)
+                    .flex_1()
+                    .h_full()
+                    .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(MouseButton::Left, |ev, window, _| {
+                        if ev.click_count >= 2 {
+                            window.zoom_window();
+                        } else {
+                            window.start_window_move();
+                        }
                     }),
             )
     }
@@ -1947,19 +1978,42 @@ impl Render for CatStudioView {
             .gap(px(8.0))
             .flex_shrink_0()
             .child(
-                img(brand_avatar)
-                    .size(px(18.0))
-                    .rounded(px(4.0))
-                    .flex_shrink_0(),
-            )
-            .child(
                 div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.text_primary)
-                    .whitespace_nowrap()
+                    .h_full()
+                    .pt(if is_maximized { px(0.0) } else { px(5.0) })
+                    .flex()
+                    .items_center()
                     .flex_shrink_0()
-                    .child("Cat Cursor"),
+                    .child(
+                        div()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .window_control_area(WindowControlArea::Drag)
+                            .on_mouse_down(MouseButton::Left, |ev, window, _| {
+                                if ev.click_count >= 2 {
+                                    window.zoom_window();
+                                } else {
+                                    window.start_window_move();
+                                }
+                            })
+                            .child(
+                                img(brand_avatar)
+                                    .size(px(18.0))
+                                    .rounded(px(4.0))
+                                    .flex_shrink_0(),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(t.text_primary)
+                                    .whitespace_nowrap()
+                                    .flex_shrink_0()
+                                    .child("Cat Cursor"),
+                            ),
+                    ),
             )
             // Live interactive power status pill
             .child(
@@ -2021,20 +2075,8 @@ impl Render for CatStudioView {
                             }),
                     ),
             )
-            // Native Wayland draggable area (left side)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(16.0))
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, |ev, window, _| {
-                        if ev.click_count >= 2 {
-                            window.zoom_window();
-                        } else {
-                            window.start_window_move();
-                        }
-                    }),
-            )
+            // Native cross-platform draggable area (left side, leaves 5px top edge for Windows HTTOP resize)
+            .child(Self::render_drag_spacer(is_maximized))
             // Centered Zed-style Command Palette trigger pill
             .child(
                 div()
@@ -2082,20 +2124,8 @@ impl Render for CatStudioView {
                             .child("Ctrl K"),
                     ),
             )
-            // Native Wayland draggable area (right side)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(16.0))
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, |ev, window, _| {
-                        if ev.click_count >= 2 {
-                            window.zoom_window();
-                        } else {
-                            window.start_window_move();
-                        }
-                    }),
-            )
+            // Native cross-platform draggable area (right side, leaves 5px top edge for Windows HTTOP resize)
+            .child(Self::render_drag_spacer(is_maximized))
             // Subtle ghost toolbar tools
             .child(
                 div()
@@ -3285,7 +3315,11 @@ impl Render for CatStudioView {
             }))
             .relative()
             .size_full()
-            .rounded(if is_maximized { px(0.0) } else { px(11.0) })
+            .rounded(if cfg!(target_os = "windows") || is_maximized {
+                px(0.0)
+            } else {
+                px(11.0)
+            })
             .bg(t.bg_canvas)
             .when(!is_maximized, |d| {
                 d.border_1().border_color(t.border_strong)

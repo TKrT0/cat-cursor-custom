@@ -319,9 +319,19 @@ bool CatCursorEffect::isSuppressed() const
         return true;
     }
     if (effects) {
-        if (const EffectWindow *aw = effects->activeWindow()) {
-            if (aw->isFullScreen() && !aw->isDesktop()) {
-                return true;
+        // Multi-monitor aware fullscreen check:
+        // Only suppress when the pointer is actually over a fullscreen window's output,
+        // so a fullscreen game or video on Monitor 2 never hides the companion on Monitor 1.
+        const QPointF ptr = effects->cursorPos();
+        const auto stack = effects->stackingOrder();
+        for (auto it = stack.crbegin(); it != stack.crend(); ++it) {
+            const EffectWindow *w = *it;
+            if (!w || w->isDeleted() || !w->isVisible() || w->isMinimized()
+                || w->isDesktop() || w->isDock() || w->isSpecialWindow() || w->isPopupWindow()) {
+                continue;
+            }
+            if (w->frameGeometry().contains(ptr)) {
+                return w->isFullScreen();
             }
         }
     }
@@ -747,7 +757,10 @@ void CatCursorEffect::prePaintScreen(ScreenPrePaintData &data)
             m_overWindowChrome = isPointerOverWindowChrome();
 
             if (m_yarn.present != 0) {
-                if (LogicalOutput *out = effects->screenAt(m_pointerPos.toPoint())) {
+                const Rect vg = effects->virtualScreenGeometry();
+                if (vg.width() > 64 && vg.height() > 64) {
+                    cat_engine_yarn_set_bounds(m_engine, vg.left(), vg.top(), vg.right(), vg.bottom());
+                } else if (LogicalOutput *out = effects->screenAt(m_pointerPos.toPoint())) {
                     const Rect g = out->geometry();
                     cat_engine_yarn_set_bounds(m_engine, g.left(), g.top(), g.right(), g.bottom());
                 }
@@ -1379,9 +1392,12 @@ void CatCursorEffect::toggleYarn()
         cat_engine_yarn_remove(m_engine);
     } else {
         const QPointF p = effects->cursorPos();
-        Rect g(0, 0, 1920, 1080);
-        if (LogicalOutput *out = effects->screenAt(p.toPoint())) {
-            g = out->geometry();
+        Rect g = effects->virtualScreenGeometry();
+        if (g.width() <= 64 || g.height() <= 64) {
+            g = Rect(0, 0, 1920, 1080);
+            if (LogicalOutput *out = effects->screenAt(p.toPoint())) {
+                g = out->geometry();
+            }
         }
         cat_engine_yarn_toss(m_engine, p.x(), p.y(), g.left(), g.top(), g.right(), g.bottom());
     }

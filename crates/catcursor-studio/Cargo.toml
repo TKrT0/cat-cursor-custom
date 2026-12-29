@@ -1,6 +1,6 @@
 [package]
 name = "catcursor-studio"
-version = "0.5.1"
+version = "0.5.2"
 edition = "2024"
 description = "Cross-platform GPUI Studio & Companion App for Cat Cursor (KDE Plasma 6 Wayland & Windows 10/11)"
 license = "MIT"
