@@ -315,7 +315,17 @@ int CatCursorEffect::requestedEffectChainPosition() const
 
 bool CatCursorEffect::isSuppressed() const
 {
-    return !m_enabled || m_screenLocked || m_colorPickerActive || m_isBlankCursor;
+    if (!m_enabled || m_screenLocked || m_colorPickerActive || m_isBlankCursor) {
+        return true;
+    }
+    if (effects) {
+        if (const EffectWindow *aw = effects->activeWindow()) {
+            if (aw->isFullScreen() && !aw->isDesktop()) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void CatCursorEffect::syncButtonStatesFromInput()

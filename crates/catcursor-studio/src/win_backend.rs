@@ -18,9 +18,10 @@ use windows_sys::Win32::Foundation::{
     GetLastError, COLORREF, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
-    AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
-    DIB_RGB_COLORS, HBITMAP, HDC,
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW,
+    MonitorFromWindow, ReleaseDC, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST,
 };
 use windows_sys::Win32::Graphics::OpenGL::{
     wglCreateContext, wglDeleteContext, wglGetProcAddress, wglMakeCurrent, ChoosePixelFormat,
@@ -35,15 +36,21 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
     VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
+use windows_sys::Win32::UI::Shell::{
+    SHQueryUserNotificationState, QUERY_USER_NOTIFICATION_STATE, QUNS_BUSY, QUNS_NOT_PRESENT,
+    QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateCursor, CreateWindowExW, DefWindowProcW, DestroyCursor, DestroyWindow,
-    DispatchMessageW, FindWindowW, GetCursorPos, GetSystemMetrics, PeekMessageW, PostMessageW,
+    DispatchMessageW, FindWindowW, GetClassNameW, GetCursorInfo, GetCursorPos,
+    GetForegroundWindow, GetSystemMetrics, GetWindowRect, PeekMessageW, PostMessageW,
     RegisterClassW, SetSystemCursor, SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
-    TranslateMessage, UnhookWindowsHookEx, UpdateLayeredWindow, EVENT_SYSTEM_MINIMIZEEND,
-    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, HHOOK,
-    KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, OCR_APPSTARTING, OCR_NORMAL, PM_REMOVE,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_SETCURSORS,
-    SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
+    TranslateMessage, UnhookWindowsHookEx, UpdateLayeredWindow, CURSORINFO, CURSOR_SHOWING,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
+    EVENT_SYSTEM_MOVESIZESTART, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, OCR_APPSTARTING,
+    OCR_NORMAL, PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SPI_SETCURSORS, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
     WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
     WM_USER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT, WS_POPUP,
@@ -1174,6 +1181,79 @@ impl Drop for KWinBridge {
     }
 }
 
+/// Returns `true` when the companion should automatically hide itself and restore the native
+/// cursor: exclusive/borderless fullscreen games, fullscreen video players, screen lock, or any
+/// app that hides the system cursor.
+unsafe fn is_windows_suppressed(our_overlay_hwnd: HWND) -> bool {
+    unsafe {
+        // 1. Official Windows notification state (D3D/Vulkan fullscreen games, lock screen, video)
+        let mut quns: QUERY_USER_NOTIFICATION_STATE = 0;
+        if SHQueryUserNotificationState(&mut quns) == 0 {
+            if matches!(
+                quns,
+                QUNS_NOT_PRESENT
+                    | QUNS_BUSY
+                    | QUNS_RUNNING_D3D_FULL_SCREEN
+                    | QUNS_PRESENTATION_MODE
+            ) {
+                return true;
+            }
+        }
+
+        // 2. Active game or media player hid the mouse cursor (ShowCursor(FALSE))
+        let mut ci: CURSORINFO = std::mem::zeroed();
+        ci.cbSize = std::mem::size_of::<CURSORINFO>() as u32;
+        if GetCursorInfo(&mut ci) != 0 && (ci.flags & CURSOR_SHOWING) == 0 {
+            return true;
+        }
+
+        // 3. Borderless fullscreen games/apps covering 100% of their monitor (excluding desktop/taskbar)
+        let fg = GetForegroundWindow();
+        if !fg.is_null() && fg != our_overlay_hwnd {
+            let mut cls_buf = [0u16; 64];
+            let len = GetClassNameW(fg, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
+            let cls_name = String::from_utf16_lossy(&cls_buf[..len]);
+            let is_shell = matches!(
+                cls_name.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "Windows.UI.Core.CoreWindow"
+                    | "ApplicationFrameWindow"
+            ) || cls_name.starts_with("CatCursor");
+
+            if !is_shell {
+                let mut wr = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                if GetWindowRect(fg, &mut wr) != 0 {
+                    let hmon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+                    if !hmon.is_null() {
+                        let mut mi: MONITORINFO = std::mem::zeroed();
+                        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                        if GetMonitorInfoW(hmon, &mut mi) != 0 {
+                            let mr = mi.rcMonitor;
+                            if wr.left <= mr.left
+                                && wr.top <= mr.top
+                                && wr.right >= mr.right
+                                && wr.bottom >= mr.bottom
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        false
+    }
+}
+
 fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<KWinEvent>) {
     let engine = cat_engine_new();
     let mut overlay_gl = OverlayGl::init();
@@ -1258,6 +1338,8 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         );
 
         let mut last_tick = Instant::now();
+        let mut last_suppress_check = Instant::now() - Duration::from_secs(1);
+        let mut suppressed = false;
         let mut visible = false;
 
         loop {
@@ -1352,14 +1434,21 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 }
             }
 
-            cursor_guard.sync(if enabled { hide_mode } else { 0 });
+            let now_check = Instant::now();
+            if now_check.duration_since(last_suppress_check) >= Duration::from_millis(120) {
+                last_suppress_check = now_check;
+                suppressed = is_windows_suppressed(hwnd);
+            }
 
-            if !enabled {
+            let active_now = enabled && !suppressed;
+            cursor_guard.sync(if active_now { hide_mode } else { 0 });
+
+            if !active_now {
                 if visible {
                     ShowWindow(hwnd, SW_HIDE);
                     visible = false;
                 }
-                std::thread::sleep(Duration::from_millis(32));
+                std::thread::sleep(Duration::from_millis(45));
                 continue;
             }
 
