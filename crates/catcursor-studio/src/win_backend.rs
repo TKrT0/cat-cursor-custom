@@ -59,8 +59,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-const OVERLAY_W: i32 = 512;
-const OVERLAY_H: i32 = 512;
+const MAX_OVERLAY_W: i32 = 1280;
+const MAX_OVERLAY_H: i32 = 1280;
 const YARN_SZ: i32 = 64;
 const MAX_SPARKS: usize = 512;
 const IPC_CLASS: &str = "CatCursorIPCWindow";
@@ -115,6 +115,109 @@ unsafe fn monitor_dpi_scale(pt: POINT) -> f64 {
         }
     }
     1.0
+}
+
+/// Enables 1ms multimedia timer resolution on Windows (`timeBeginPeriod(1)`) while the
+/// overlay loop is active so frame pacing hits a true jitter-free 60 FPS instead of Windows'
+/// default 15.625ms tick (~32 FPS with jagged superhero particle trails).
+struct WinTimerResGuard {
+    end_fn: Option<unsafe extern "system" fn(u32) -> u32>,
+}
+
+impl WinTimerResGuard {
+    fn enable_1ms() -> Self {
+        unsafe {
+            let winmm = LoadLibraryA(b"winmm.dll\0".as_ptr());
+            if !winmm.is_null() {
+                if let (Some(begin_p), Some(end_p)) = (
+                    GetProcAddress(winmm, b"timeBeginPeriod\0".as_ptr()),
+                    GetProcAddress(winmm, b"timeEndPeriod\0".as_ptr()),
+                ) {
+                    let begin_fn: unsafe extern "system" fn(u32) -> u32 =
+                        std::mem::transmute(begin_p);
+                    let end_fn: unsafe extern "system" fn(u32) -> u32 =
+                        std::mem::transmute(end_p);
+                    if begin_fn(1) == 0 {
+                        return Self {
+                            end_fn: Some(end_fn),
+                        };
+                    }
+                }
+            }
+        }
+        Self { end_fn: None }
+    }
+}
+
+impl Drop for WinTimerResGuard {
+    fn drop(&mut self) {
+        if let Some(end_fn) = self.end_fn.take() {
+            unsafe {
+                let _ = end_fn(1);
+            }
+        }
+    }
+}
+
+/// Computes the tight screen-space overlay rectangle covering the companion, click dot, and
+/// the full live superhero particle trail (expanding smoothly up to `MAX_OVERLAY_W x MAX_OVERLAY_H`
+/// while always keeping the companion completely unclipped).
+fn compute_overlay_rect(
+    frame: &CatFrameOut,
+    mouse_x: f64,
+    mouse_y: f64,
+    draw_dot: bool,
+) -> (i32, i32, i32, i32) {
+    let cat_l = frame.quad_left - 8.0;
+    let cat_t = frame.quad_top - 8.0;
+    let cat_r = frame.quad_left + frame.quad_width + 8.0;
+    let cat_b = frame.quad_top + frame.quad_height + 8.0;
+
+    let mut min_x = cat_l;
+    let mut min_y = cat_t;
+    let mut max_x = cat_r;
+    let mut max_y = cat_b;
+
+    if draw_dot {
+        min_x = min_x.min(mouse_x - 14.0);
+        min_y = min_y.min(mouse_y - 14.0);
+        max_x = max_x.max(mouse_x + 14.0);
+        max_y = max_y.max(mouse_y + 14.0);
+    }
+
+    if frame.spark_count > 0
+        && frame.spark_bounds[2] > frame.spark_bounds[0]
+        && frame.spark_bounds[3] > frame.spark_bounds[1]
+    {
+        min_x = min_x.min(frame.spark_bounds[0] as f64 - 8.0);
+        min_y = min_y.min(frame.spark_bounds[1] as f64 - 8.0);
+        max_x = max_x.max(frame.spark_bounds[2] as f64 + 8.0);
+        max_y = max_y.max(frame.spark_bounds[3] as f64 + 8.0);
+    }
+
+    let mut x0 = min_x.floor() as i32;
+    let mut x1 = max_x.ceil() as i32;
+    if x1 - x0 > MAX_OVERLAY_W {
+        let lo = cat_r.ceil() as i32 - MAX_OVERLAY_W / 2;
+        let hi = (cat_l.floor() as i32 + MAX_OVERLAY_W / 2).max(lo);
+        let mid = ((x0 + x1) / 2).clamp(lo, hi);
+        x0 = mid - MAX_OVERLAY_W / 2;
+        x1 = x0 + MAX_OVERLAY_W;
+    }
+
+    let mut y0 = min_y.floor() as i32;
+    let mut y1 = max_y.ceil() as i32;
+    if y1 - y0 > MAX_OVERLAY_H {
+        let lo = cat_b.ceil() as i32 - MAX_OVERLAY_H / 2;
+        let hi = (cat_t.floor() as i32 + MAX_OVERLAY_H / 2).max(lo);
+        let mid = ((y0 + y1) / 2).clamp(lo, hi);
+        y0 = mid - MAX_OVERLAY_H / 2;
+        y1 = y0 + MAX_OVERLAY_H;
+    }
+
+    let w = (x1 - x0).clamp(16, MAX_OVERLAY_W);
+    let h = (y1 - y0).clamp(16, MAX_OVERLAY_H);
+    (x0, y0, w, h)
 }
 
 /// Drains any leftover `WM_QUIT` messages from the calling thread's Win32 message queue after
@@ -855,8 +958,8 @@ impl OverlayGl {
                 glow::TEXTURE_2D,
                 0,
                 glow::RGBA8 as i32,
-                OVERLAY_W,
-                OVERLAY_H,
+                MAX_OVERLAY_W,
+                MAX_OVERLAY_H,
                 0,
                 glow::RGBA,
                 glow::UNSIGNED_BYTE,
@@ -903,13 +1006,14 @@ impl OverlayGl {
                 u_dot_radius,
                 u_dot_alpha,
                 spark_verts: Vec::with_capacity(MAX_SPARKS * 24),
-                readback: vec![0u8; (OVERLAY_W * OVERLAY_H * 4) as usize],
+                readback: vec![0u8; (MAX_OVERLAY_W * MAX_OVERLAY_H * 4) as usize],
             })
         }
     }
 
     /// Renders superhero particles, companion body, and click guide dot in exact screen coordinates
-    /// into premultiplied BGRA8 bytes ready for Win32 UpdateLayeredWindow.
+    /// into the top-left `draw_w x draw_h` sub-rectangle of our `MAX_OVERLAY_W`-strided premultiplied
+    /// BGRA8 DIB ready for Win32 UpdateLayeredWindow.
     #[allow(clippy::too_many_arguments)]
     fn render_frame(
         &mut self,
@@ -917,26 +1021,33 @@ impl OverlayGl {
         frame: &CatFrameOut,
         win_left: f32,
         win_top: f32,
+        draw_w: i32,
+        draw_h: i32,
         mouse_x: f32,
         mouse_y: f32,
         draw_dot: bool,
         opacity: f32,
         dst_bgra: &mut [u8],
     ) -> bool {
+        let draw_w = draw_w.clamp(16, MAX_OVERLAY_W);
+        let draw_h = draw_h.clamp(16, MAX_OVERLAY_H);
+        let read_len = (draw_w as usize) * (draw_h as usize) * 4;
         unsafe {
             if wglMakeCurrent(self.dummy_hdc, self.hglrc) == 0 {
                 return false;
             }
             let gl = &self.gl;
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
-            gl.viewport(0, 0, OVERLAY_W, OVERLAY_H);
+            gl.viewport(0, 0, draw_w, draw_h);
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor(0, 0, draw_w, draw_h);
             gl.clear_color(0.0, 0.0, 0.0, 0.0);
             gl.clear(glow::COLOR_BUFFER_BIT);
             gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
 
-            let fw = OVERLAY_W as f32;
-            let fh = OVERLAY_H as f32;
+            let fw = draw_w as f32;
+            let fh = draw_h as f32;
             // Ortho mapping screen coords [win_left..win_left+fw] -> [-1..+1],
             // [win_top..win_top+fh] -> [-1..+1] so glReadPixels row 0 is win_top (zero Y-flip).
             let mvp: [f32; 16] = [
@@ -1137,28 +1248,35 @@ impl OverlayGl {
             }
 
             gl.bind_vertex_array(None);
+            gl.disable(glow::SCISSOR_TEST);
             gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
             gl.read_pixels(
                 0,
                 0,
-                OVERLAY_W,
-                OVERLAY_H,
+                draw_w,
+                draw_h,
                 glow::RGBA,
                 glow::UNSIGNED_BYTE,
-                glow::PixelPackData::Slice(Some(&mut self.readback)),
+                glow::PixelPackData::Slice(Some(&mut self.readback[..read_len])),
             );
             gl.bind_framebuffer(glow::FRAMEBUFFER, None);
         }
 
-        // Premultiplied RGBA -> strictly clamped premultiplied BGRA.
+        // Premultiplied RGBA -> strictly clamped premultiplied BGRA into the MAX_OVERLAY_W-strided DIB.
         // Clamping RGB <= A guarantees DWM UpdateLayeredWindow never overflows into opaque black
         // artifacts on drivers or during Task Manager / UIPI compositing switches.
-        for (src, dst) in self.readback.chunks_exact(4).zip(dst_bgra.chunks_exact_mut(4)) {
-            let a = src[3];
-            dst[0] = src[2].min(a);
-            dst[1] = src[1].min(a);
-            dst[2] = src[0].min(a);
-            dst[3] = a;
+        let row_bytes = (draw_w as usize) * 4;
+        let dst_stride = (MAX_OVERLAY_W as usize) * 4;
+        for y in 0..(draw_h as usize) {
+            let src_row = &self.readback[y * row_bytes..(y + 1) * row_bytes];
+            let dst_row = &mut dst_bgra[y * dst_stride..y * dst_stride + row_bytes];
+            for (src, dst) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
+                let a = src[3];
+                dst[0] = src[2].min(a);
+                dst[1] = src[1].min(a);
+                dst[2] = src[0].min(a);
+                dst[3] = a;
+            }
         }
         true
     }
@@ -1655,6 +1773,7 @@ unsafe fn create_top_down_dib(
 }
 
 fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<KWinEvent>) {
+    let _timer_guard = WinTimerResGuard::enable_1ms();
     let engine = cat_engine_new();
     let mut overlay_gl = OverlayGl::init();
     let mut cursor_guard = SystemCursorGuard::new();
@@ -1685,8 +1804,8 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             WS_POPUP,
             0,
             0,
-            OVERLAY_W,
-            OVERLAY_H,
+            256,
+            256,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
             hinst,
@@ -1713,7 +1832,8 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         );
 
         let screen_dc = GetDC(std::ptr::null_mut());
-        let (mem_dc, hbmp, old_bmp, dib_bits) = create_top_down_dib(screen_dc, OVERLAY_W, OVERLAY_H);
+        let (mem_dc, hbmp, old_bmp, dib_bits) =
+            create_top_down_dib(screen_dc, MAX_OVERLAY_W, MAX_OVERLAY_H);
         let (yarn_dc, yarn_bmp, yarn_old_bmp, yarn_bits) =
             create_top_down_dib(screen_dc, YARN_SZ, YARN_SZ);
 
@@ -1730,6 +1850,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         );
 
         let mut last_tick = Instant::now();
+        let mut next_frame_at = Instant::now();
         let mut last_suppress_check = Instant::now() - Duration::from_secs(1);
         let mut last_topmost_check = Instant::now() - Duration::from_secs(1);
         let mut last_band_check = Instant::now() - Duration::from_secs(1);
@@ -1826,7 +1947,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
 
             // Per-monitor DPI scaling so the companion stays visually consistent across mixed-DPI displays
             let dpi_scale = monitor_dpi_scale(pt);
-            let eff_size = (size_percent * dpi_scale).clamp(25.0, 195.0);
+            let eff_size = (size_percent * dpi_scale).clamp(25.0, 250.0);
             if cfg_dirty || (eff_size - last_eff_size).abs() > 0.25 {
                 last_eff_size = eff_size;
                 cat_engine_set_config(
@@ -1917,6 +2038,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 let _ = hs.volume_events.swap(0, Ordering::Relaxed);
                 cat_engine_jump(engine, pt.x as f64, pt.y as f64);
                 last_tick = now;
+                next_frame_at = now;
             }
             let dt = now.duration_since(last_tick).as_secs_f64().clamp(0.001, 0.05);
             last_tick = now;
@@ -1983,18 +2105,19 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             }
 
             // Update companion layered window (ALWAYS UpdateLayeredWindow BEFORE ShowWindow!)
+            // Dynamically sizes the layered window around `catRect ∪ spark_bounds ∪ dotRect` so
+            // long superhero trails flow freely across the screen without clipping while idle
+            // frames only transfer a tiny ~190x180 box.
             let want_body_visible = frame.alpha > 0.005 || frame.spark_count > 0;
             let mut rendered_ok = false;
             if want_body_visible && !dib_bits.is_null() {
                 let slice = std::slice::from_raw_parts_mut(
                     dib_bits as *mut u8,
-                    (OVERLAY_W * OVERLAY_H * 4) as usize,
+                    (MAX_OVERLAY_W * MAX_OVERLAY_H * 4) as usize,
                 );
-                let center_x = frame.quad_left + frame.quad_width * 0.5;
-                let center_y = frame.quad_top + frame.quad_height * 0.5;
-                let win_left = (center_x - OVERLAY_W as f64 * 0.5).round() as i32;
-                let win_top = (center_y - OVERLAY_H as f64 * 0.5).round() as i32;
                 let draw_dot = frame.show_dot != 0 && effective_hide_mode > 0;
+                let (win_left, win_top, draw_w, draw_h) =
+                    compute_overlay_rect(&frame, pt.x as f64, pt.y as f64, draw_dot);
 
                 // If WGL context became invalid (e.g., after Studio WGL teardown on some drivers),
                 // recreate it immediately once so the companion never vanishes.
@@ -2004,6 +2127,8 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                         &frame,
                         win_left as f32,
                         win_top as f32,
+                        draw_w,
+                        draw_h,
                         pt.x as f32,
                         pt.y as f32,
                         draw_dot,
@@ -2020,6 +2145,8 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                             &frame,
                             win_left as f32,
                             win_top as f32,
+                            draw_w,
+                            draw_h,
                             pt.x as f32,
                             pt.y as f32,
                             draw_dot,
@@ -2035,8 +2162,8 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                         y: win_top,
                     };
                     let sz = SIZE {
-                        cx: OVERLAY_W,
-                        cy: OVERLAY_H,
+                        cx: draw_w,
+                        cy: draw_h,
                     };
                     if UpdateLayeredWindow(
                         hwnd,
@@ -2132,12 +2259,18 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 yarn_visible = false;
             }
 
-            let sleep_ms = match frame.want_fps {
-                0..=15 => 66u64,
-                16..=30 => 33u64,
-                _ => 16u64,
+            let frame_dur = match frame.want_fps {
+                0..=15 => Duration::from_micros(66_667),
+                16..=30 => Duration::from_micros(33_333),
+                _ => Duration::from_micros(16_667),
             };
-            std::thread::sleep(Duration::from_millis(sleep_ms));
+            next_frame_at += frame_dur;
+            let now_end = Instant::now();
+            if next_frame_at > now_end {
+                std::thread::sleep(next_frame_at - now_end);
+            } else if now_end.duration_since(next_frame_at) > Duration::from_millis(50) {
+                next_frame_at = now_end;
+            }
         }
 
         if !win_hook.is_null() {
