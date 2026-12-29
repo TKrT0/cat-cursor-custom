@@ -30,7 +30,7 @@ use windows_sys::Win32::Graphics::OpenGL::{
     PFD_SUPPORT_OPENGL, PFD_TYPE_RGBA, PIXELFORMATDESCRIPTOR,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryA};
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, VK_CONTROL, VK_LCONTROL,
@@ -44,19 +44,20 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateCursor, CreateWindowExW, DefWindowProcW, DestroyCursor, DestroyWindow,
     DispatchMessageW, FindWindowW, GetAncestor, GetClassNameW, GetCursorInfo, GetCursorPos,
-    GetForegroundWindow, GetSystemMetrics, GetWindow, GetWindowRect, PeekMessageW, PostMessageW,
-    RegisterClassW, SetSystemCursor, SetWindowPos, SetWindowsHookExW, ShowWindow,
-    SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx, UpdateLayeredWindow,
-    WindowFromPoint, CURSORINFO, CURSOR_SHOWING, EVENT_SYSTEM_MINIMIZEEND,
+    GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow, GetWindowRect, PeekMessageW,
+    PostMessageW, PostThreadMessageW, RegisterClassW, SetSystemCursor, SetWindowPos,
+    SetWindowsHookExW, ShowWindow, SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx,
+    UpdateLayeredWindow, WindowFromPoint, CURSORINFO, CURSOR_SHOWING, EVENT_SYSTEM_MINIMIZEEND,
     EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GA_ROOT,
     GW_HWNDPREV, HHOOK, HTTRANSPARENT, HWND_TOPMOST, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
-    OCR_APPSTARTING, OCR_NORMAL, PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    OCR_APPSTARTING, OCR_NORMAL, PM_NOREMOVE, PM_REMOVE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
     SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_SETCURSORS, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
-    ULW_ALPHA, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_NCHITTEST,
-    WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_USER, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    ULW_ALPHA, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_CLOSE, WM_ENDSESSION, WM_ERASEBKGND, WM_HOTKEY,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
+    WM_MOUSEWHEEL, WM_NCHITTEST, WM_PAINT, WM_QUERYENDSESSION, WM_QUIT, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SYSKEYDOWN, WM_USER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const MAX_OVERLAY_W: i32 = 1280;
@@ -66,6 +67,7 @@ const MAX_SPARKS: usize = 512;
 const IPC_CLASS: &str = "CatCursorIPCWindow";
 const WM_IPC_ACTIVATE: u32 = WM_USER + 101;
 const WM_IPC_QUIT: u32 = WM_USER + 102;
+const WM_HOOK_SET_ACTIVE: u32 = WM_USER + 301;
 const HOTKEY_TOGGLE_ID: i32 = 1;
 
 /// Enables Per-Monitor DPI Awareness V2 at process start (including `--background` tray mode)
@@ -408,11 +410,29 @@ unsafe extern "system" fn ipc_wnd_proc(
             }
             0
         }
-        WM_IPC_QUIT => {
+        WM_IPC_QUIT | WM_CLOSE => {
+            SystemCursorGuard::restore_all();
             if let Some(m) = IPC_EVENTS_TX.get() {
                 if let Ok(g) = m.lock() {
                     if let Some(ref tx) = *g {
                         let _ = tx.send(KWinEvent::QuitApp);
+                    }
+                }
+            }
+            0
+        }
+        WM_QUERYENDSESSION => {
+            SystemCursorGuard::restore_all();
+            1
+        }
+        WM_ENDSESSION => {
+            if wparam != 0 {
+                SystemCursorGuard::restore_all();
+                if let Some(m) = IPC_EVENTS_TX.get() {
+                    if let Ok(g) = m.lock() {
+                        if let Some(ref tx) = *g {
+                            let _ = tx.send(KWinEvent::QuitApp);
+                        }
                     }
                 }
             }
@@ -516,13 +536,7 @@ pub fn handle_single_instance(
             );
 
             let mut msg: MSG = std::mem::zeroed();
-            while windows_sys::Win32::UI::WindowsAndMessaging::GetMessageW(
-                &mut msg,
-                std::ptr::null_mut(),
-                0,
-                0,
-            ) > 0
-            {
+            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -656,6 +670,121 @@ unsafe extern "system" fn win_event_proc(
             hs.win_restored.fetch_add(1, Ordering::Relaxed);
         }
         _ => {}
+    }
+}
+
+/// Dedicated zero-blocking thread owning `WH_MOUSE_LL`, `WH_KEYBOARD_LL`, and `SetWinEventHook`.
+/// Keeping low-level hooks off the sleeping/rendering overlay thread eliminates all Windows mouse
+/// input stalls ("static/jittery mousepad" feel), and unhooking completely while disabled or inside
+/// fullscreen Steam games guarantees 0.00ms added input latency.
+struct WinHookThread {
+    tid: u32,
+    active: bool,
+}
+
+impl WinHookThread {
+    fn spawn() -> Self {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<u32>(1);
+        std::thread::Builder::new()
+            .name("cat-win-hooks".into())
+            .spawn(move || unsafe {
+                let hinst = GetModuleHandleW(std::ptr::null());
+                // Force creation of this thread's Win32 message queue before exposing its TID.
+                let mut msg: MSG = std::mem::zeroed();
+                let _ = PeekMessageW(&mut msg, std::ptr::null_mut(), WM_USER, WM_USER, PM_NOREMOVE);
+                let _ = tx.send(GetCurrentThreadId());
+
+                let mut mouse_hook: HHOOK = std::ptr::null_mut();
+                let mut kbd_hook: HHOOK = std::ptr::null_mut();
+                let mut win_hook: HWINEVENTHOOK = std::ptr::null_mut();
+
+                while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                    if msg.message == WM_HOOK_SET_ACTIVE {
+                        if msg.wParam != 0 {
+                            if mouse_hook.is_null() {
+                                mouse_hook =
+                                    SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), hinst, 0);
+                            }
+                            if kbd_hook.is_null() {
+                                kbd_hook =
+                                    SetWindowsHookExW(WH_KEYBOARD_LL, Some(kbd_hook_proc), hinst, 0);
+                            }
+                            if win_hook.is_null() {
+                                win_hook = SetWinEventHook(
+                                    EVENT_SYSTEM_MOVESIZESTART,
+                                    EVENT_SYSTEM_MINIMIZEEND,
+                                    std::ptr::null_mut(),
+                                    Some(win_event_proc),
+                                    0,
+                                    0,
+                                    0, // WINEVENT_OUTOFCONTEXT
+                                );
+                            }
+                        } else {
+                            if !win_hook.is_null() {
+                                UnhookWinEvent(win_hook);
+                                win_hook = std::ptr::null_mut();
+                            }
+                            if !mouse_hook.is_null() {
+                                UnhookWindowsHookEx(mouse_hook);
+                                mouse_hook = std::ptr::null_mut();
+                            }
+                            if !kbd_hook.is_null() {
+                                UnhookWindowsHookEx(kbd_hook);
+                                kbd_hook = std::ptr::null_mut();
+                            }
+                            let hs = hook_state();
+                            hs.left_down.store(false, Ordering::Relaxed);
+                            hs.right_down.store(false, Ordering::Relaxed);
+                            hs.middle_down.store(false, Ordering::Relaxed);
+                            hs.win_dragging.store(false, Ordering::Relaxed);
+                        }
+                        continue;
+                    }
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+
+                if !win_hook.is_null() {
+                    UnhookWinEvent(win_hook);
+                }
+                if !mouse_hook.is_null() {
+                    UnhookWindowsHookEx(mouse_hook);
+                }
+                if !kbd_hook.is_null() {
+                    UnhookWindowsHookEx(kbd_hook);
+                }
+            })
+            .ok();
+
+        let tid = rx.recv().unwrap_or(0);
+        Self { tid, active: false }
+    }
+
+    fn set_active(&mut self, active: bool) {
+        if self.active == active || self.tid == 0 {
+            return;
+        }
+        self.active = active;
+        unsafe {
+            let _ = PostThreadMessageW(
+                self.tid,
+                WM_HOOK_SET_ACTIVE,
+                usize::from(active),
+                0,
+            );
+        }
+    }
+}
+
+impl Drop for WinHookThread {
+    fn drop(&mut self) {
+        if self.tid != 0 {
+            unsafe {
+                let _ = PostThreadMessageW(self.tid, WM_QUIT, 0, 0);
+            }
+            self.tid = 0;
+        }
     }
 }
 
@@ -1858,17 +1987,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         let (yarn_dc, yarn_bmp, yarn_old_bmp, yarn_bits) =
             create_top_down_dib(screen_dc, YARN_SZ, YARN_SZ);
 
-        let mouse_hook: HHOOK = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), hinst, 0);
-        let kbd_hook: HHOOK = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kbd_hook_proc), hinst, 0);
-        let win_hook: HWINEVENTHOOK = SetWinEventHook(
-            EVENT_SYSTEM_MOVESIZESTART,
-            EVENT_SYSTEM_MINIMIZEEND,
-            std::ptr::null_mut(),
-            Some(win_event_proc),
-            0,
-            0,
-            0, // WINEVENT_OUTOFCONTEXT
-        );
+        let mut hook_thread = WinHookThread::spawn();
 
         let mut last_tick = Instant::now();
         let mut next_frame_at = Instant::now();
@@ -1876,6 +1995,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         let mut last_topmost_check = Instant::now() - Duration::from_secs(1);
         let mut last_band_check = Instant::now() - Duration::from_secs(1);
         let mut last_gl_retry = Instant::now() - Duration::from_secs(2);
+        let mut hide_pending_since: Option<Instant> = None;
         let mut suppressed = false;
         let mut occluded_by_higher_band = false;
         let mut was_active = false;
@@ -2008,6 +2128,10 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             }
 
             let active_now = enabled && !suppressed;
+            // Completely unhook WH_MOUSE_LL / WH_KEYBOARD_LL while OFF or inside Steam/fullscreen
+            // games so Windows mouse input has 0.00ms latency and zero stutter.
+            hook_thread.set_active(active_now);
+
             if active_now
                 && now_check.duration_since(last_band_check) >= Duration::from_millis(30)
             {
@@ -2020,14 +2144,29 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
 
             // Whenever Windows DWM places a higher-Z-band surface (taskbar thumbnail preview
             // `TaskListThumbnailWnd`, XAML taskbar, Start menu, or elevated Task Manager) above
-            // our overlay under the cursor, reveal the native hardware cursor immediately so the
-            // user can always see & click buttons like the preview `×` close button!
-            let effective_hide_mode = if active_now && !occluded_by_higher_band {
+            // our overlay under the cursor, reveal the native hardware cursor IMMEDIATELY (0ms).
+            // When returning to hidden mode, apply 140ms hysteresis so game loading screens or
+            // brief taskbar grazes don't thrash SPI_SETCURSORS.
+            let want_hide_mode = if active_now && !occluded_by_higher_band {
                 hide_mode
             } else {
                 0
             };
-            cursor_guard.sync(effective_hide_mode);
+            if want_hide_mode == 0 {
+                hide_pending_since = None;
+                cursor_guard.sync(0);
+            } else if cursor_guard.hidden_mode == want_hide_mode {
+                hide_pending_since = None;
+            } else if cursor_guard.hidden_mode == 0 {
+                let since = *hide_pending_since.get_or_insert(now_check);
+                if now_check.duration_since(since) >= Duration::from_millis(140) {
+                    cursor_guard.sync(want_hide_mode);
+                    hide_pending_since = None;
+                }
+            } else {
+                hide_pending_since = None;
+                cursor_guard.sync(want_hide_mode);
+            }
 
             if !active_now {
                 was_active = false;
@@ -2136,7 +2275,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                     dib_bits as *mut u8,
                     (MAX_OVERLAY_W * MAX_OVERLAY_H * 4) as usize,
                 );
-                let draw_dot = frame.show_dot != 0 && effective_hide_mode > 0;
+                let draw_dot = frame.show_dot != 0 && cursor_guard.hidden_mode > 0;
                 let (win_left, win_top, draw_w, draw_h) =
                     compute_overlay_rect(&frame, pt.x as f64, pt.y as f64, draw_dot);
 
@@ -2294,15 +2433,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             }
         }
 
-        if !win_hook.is_null() {
-            UnhookWinEvent(win_hook);
-        }
-        if !mouse_hook.is_null() {
-            UnhookWindowsHookEx(mouse_hook);
-        }
-        if !kbd_hook.is_null() {
-            UnhookWindowsHookEx(kbd_hook);
-        }
+        drop(hook_thread);
         SelectObject(yarn_dc, yarn_old_bmp);
         DeleteObject(yarn_bmp as *mut _);
         DeleteDC(yarn_dc);
