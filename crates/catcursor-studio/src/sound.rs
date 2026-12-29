@@ -511,21 +511,21 @@ fn audio_worker_loop(mix: Arc<(Mutex<MixState>, Condvar)>) {
     let mut prepared = [false; RING_BUFS];
     let mut ring_idx = 0usize;
 
-    loop {
+    'outer: loop {
         let mixed = {
             let (lock, cv) = &*mix;
             let mut st = match lock.lock() {
                 Ok(g) => g,
-                Err(_) => break,
+                Err(_) => break 'outer,
             };
             while st.voices.is_empty() && !st.stopping {
                 st = match cv.wait(st) {
                     Ok(g) => g,
-                    Err(_) => break,
+                    Err(_) => break 'outer,
                 };
             }
             if st.stopping {
-                break;
+                break 'outer;
             }
 
             let mut accum = [0.0f32; WIN_CHUNK_FRAMES];

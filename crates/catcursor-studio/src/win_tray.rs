@@ -1,4 +1,5 @@
 #![cfg(target_os = "windows")]
+#![allow(unsafe_op_in_unsafe_fn)]
 
 use crate::avatar::make_tray_bgra;
 use crate::lang::Lang;

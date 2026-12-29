@@ -1267,5 +1267,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
     }
 
     drop(cursor_guard);
-    cat_engine_free(engine);
+    unsafe {
+        cat_engine_free(engine);
+    }
 }
