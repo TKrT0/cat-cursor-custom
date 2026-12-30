@@ -1,15 +1,24 @@
 use futures_util::StreamExt;
+#[cfg(feature = "kwin")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+#[cfg(feature = "kwin")]
 use std::sync::Arc;
 use zbus::{Connection, Proxy};
 
+#[cfg(feature = "kwin")]
 const KWIN_BUS: &str = "org.kde.KWin";
+#[cfg(feature = "kwin")]
 const EFFECTS_PATH: &str = "/Effects";
+#[cfg(feature = "kwin")]
 const EFFECTS_IFACE: &str = "org.kde.kwin.Effects";
+#[cfg(feature = "kwin")]
 const EFFECT_ID: &str = "catcursor_effect";
+#[cfg(feature = "kwin")]
 const LEGACY_EFFECT_ID: &str = "catcursor";
+#[cfg(feature = "kwin")]
 const CAT_PATH: &str = "/CatCursor";
+#[cfg(feature = "kwin")]
 const CAT_IFACE: &str = "org.kde.kwin.CatCursor";
 
 const APP_BUS: &str = "org.kde.CatCursorApp";
@@ -22,6 +31,7 @@ pub enum KWinEvent {
     ActivateWindow,
     QuitApp,
     ToggleGlobalShortcut,
+    ToggleYarn,
 }
 
 struct AppInstanceIface {
@@ -37,6 +47,14 @@ impl AppInstanceIface {
     fn quit_app(&self) {
         let _ = self.tx.send(KWinEvent::QuitApp);
     }
+
+    fn toggle_enabled(&self) {
+        let _ = self.tx.send(KWinEvent::ToggleGlobalShortcut);
+    }
+
+    fn toggle_yarn(&self) {
+        let _ = self.tx.send(KWinEvent::ToggleYarn);
+    }
 }
 
 /// Checks if another instance of `cat-cursor` is already registered on D-Bus.
@@ -45,6 +63,28 @@ pub fn handle_single_instance(background: bool, replace: bool, events_tx: Sender
     let Ok(conn) = pollster::block_on(Connection::session()) else {
         return false;
     };
+
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--toggle") {
+        let _ = pollster::block_on(conn.call_method(
+            Some(APP_BUS),
+            APP_PATH,
+            Some(APP_IFACE),
+            "ToggleEnabled",
+            &(),
+        ));
+        return true;
+    }
+    if args.iter().any(|a| a == "--yarn") {
+        let _ = pollster::block_on(conn.call_method(
+            Some(APP_BUS),
+            APP_PATH,
+            Some(APP_IFACE),
+            "ToggleYarn",
+            &(),
+        ));
+        return true;
+    }
 
     if replace {
         let _ = pollster::block_on(conn.call_method(
@@ -87,53 +127,56 @@ pub fn handle_single_instance(background: bool, replace: bool, events_tx: Sender
     }
 
     // Keep connection alive in background so D-Bus service & KGlobalAccel listener stay active
+    let use_kglobalaccel = std::env::var_os("KDE_FULL_SESSION").is_some();
     std::thread::Builder::new()
         .name("cat-app-dbus".into())
         .spawn(move || {
             pollster::block_on(async move {
-                // Register global KDE shortcut Ctrl+Alt+Shift+C via org.kde.kglobalaccel
-                // Qt::CTRL (0x04000000) | Qt::ALT (0x08000000) | Qt::SHIFT (0x02000000) | Qt::Key_C (0x43)
-                const KEY_COMBO: i32 = 0x0400_0000 | 0x0800_0000 | 0x0200_0000 | 0x43;
-                let action_id = [
-                    "cat-cursor",
-                    "toggle_cat_cursor",
-                    "Cat Cursor",
-                    "Toggle Cat Cursor",
-                ];
-                let _ = conn
-                    .call_method(
-                        Some("org.kde.kglobalaccel"),
-                        "/kglobalaccel",
-                        Some("org.kde.KGlobalAccel"),
-                        "doRegister",
-                        &(action_id.as_slice(),),
-                    )
-                    .await;
-                let _ = conn
-                    .call_method(
-                        Some("org.kde.kglobalaccel"),
-                        "/kglobalaccel",
-                        Some("org.kde.KGlobalAccel"),
-                        "setShortcut",
-                        &(action_id.as_slice(), vec![KEY_COMBO], 0x2u32),
-                    )
-                    .await;
+                if use_kglobalaccel {
+                    // Register global KDE shortcut Ctrl+Alt+Shift+C via org.kde.kglobalaccel
+                    // Qt::CTRL (0x04000000) | Qt::ALT (0x08000000) | Qt::SHIFT (0x02000000) | Qt::Key_C (0x43)
+                    const KEY_COMBO: i32 = 0x0400_0000 | 0x0800_0000 | 0x0200_0000 | 0x43;
+                    let action_id = [
+                        "cat-cursor",
+                        "toggle_cat_cursor",
+                        "Cat Cursor",
+                        "Toggle Cat Cursor",
+                    ];
+                    let _ = conn
+                        .call_method(
+                            Some("org.kde.kglobalaccel"),
+                            "/kglobalaccel",
+                            Some("org.kde.KGlobalAccel"),
+                            "doRegister",
+                            &(action_id.as_slice(),),
+                        )
+                        .await;
+                    let _ = conn
+                        .call_method(
+                            Some("org.kde.kglobalaccel"),
+                            "/kglobalaccel",
+                            Some("org.kde.KGlobalAccel"),
+                            "setShortcut",
+                            &(action_id.as_slice(), vec![KEY_COMBO], 0x2u32),
+                        )
+                        .await;
 
-                if let Ok(proxy) = Proxy::new(
-                    &conn,
-                    "org.kde.kglobalaccel",
-                    "/component/cat_2dcursor",
-                    "org.kde.kglobalaccel.Component",
-                )
-                .await
-                {
-                    if let Ok(mut stream) = proxy.receive_signal("globalShortcutPressed").await {
-                        while let Some(msg) = stream.next().await {
-                            if let Ok((_, act_name, _)) =
-                                msg.body().deserialize::<(String, String, i64)>()
-                            {
-                                if act_name == "toggle_cat_cursor" {
-                                    let _ = events_tx.send(KWinEvent::ToggleGlobalShortcut);
+                    if let Ok(proxy) = Proxy::new(
+                        &conn,
+                        "org.kde.kglobalaccel",
+                        "/component/cat_2dcursor",
+                        "org.kde.kglobalaccel.Component",
+                    )
+                    .await
+                    {
+                        if let Ok(mut stream) = proxy.receive_signal("globalShortcutPressed").await {
+                            while let Some(msg) = stream.next().await {
+                                if let Ok((_, act_name, _)) =
+                                    msg.body().deserialize::<(String, String, i64)>()
+                                {
+                                    if act_name == "toggle_cat_cursor" {
+                                        let _ = events_tx.send(KWinEvent::ToggleGlobalShortcut);
+                                    }
                                 }
                             }
                         }
@@ -150,11 +193,13 @@ pub fn handle_single_instance(background: bool, replace: bool, events_tx: Sender
     false
 }
 
+#[cfg(feature = "kwin")]
 pub struct KWinBridge {
     conn: Option<Connection>,
     loaded_by_us: AtomicBool,
 }
 
+#[cfg(feature = "kwin")]
 impl KWinBridge {
     pub fn new(events_tx: Sender<KWinEvent>) -> Arc<Self> {
         let conn = pollster::block_on(Connection::session()).ok();
@@ -350,6 +395,7 @@ impl KWinBridge {
     }
 }
 
+#[cfg(feature = "kwin")]
 impl Drop for KWinBridge {
     fn drop(&mut self) {
         if self.loaded_by_us.load(Ordering::Relaxed) {

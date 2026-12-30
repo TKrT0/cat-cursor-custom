@@ -3,7 +3,19 @@
 mod assets;
 mod avatar;
 mod config;
+#[cfg(target_os = "linux")]
+#[path = "kwin.rs"]
+mod kwin_dbus;
+#[cfg(all(target_os = "linux", feature = "layer-shell"))]
+mod evdev_input;
+#[cfg(all(target_os = "linux", feature = "layer-shell"))]
+mod hyprland_ipc;
+#[cfg(all(target_os = "linux", feature = "layer-shell"))]
+mod layer_backend;
+#[cfg(all(target_os = "linux", feature = "layer-shell"))]
+mod layer_fx;
 #[cfg_attr(target_os = "windows", path = "win_backend.rs")]
+#[cfg_attr(target_os = "linux", path = "backend.rs")]
 mod kwin;
 mod lang;
 mod sound;
@@ -103,6 +115,9 @@ fn main() {
                     }
                     KWinEvent::ToggleGlobalShortcut => {
                         let _ = cmd_tx_for_kwin.send(TrayCommand::ToggleEnabled);
+                    }
+                    KWinEvent::ToggleYarn => {
+                        let _ = cmd_tx_for_kwin.send(TrayCommand::ToggleYarn);
                     }
                 }
             }

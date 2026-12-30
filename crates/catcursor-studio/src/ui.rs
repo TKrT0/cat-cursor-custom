@@ -95,7 +95,8 @@ impl SharedAppState {
             String::new()
         };
         self.kwin_loaded = loaded;
-        self.kwin_outdated = loaded && !dbg.starts_with("v5-fullmouse");
+        self.kwin_outdated =
+            loaded && !dbg.starts_with("v5-fullmouse") && !dbg.starts_with("wlroots");
         self.kwin_debug = dbg;
     }
 
