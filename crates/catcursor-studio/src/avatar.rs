@@ -325,6 +325,180 @@ pub fn make_gpui_avatar_gray(style: &Style, size: usize) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec![Frame::new(img)]))
 }
 
+/// Generate a crisp anti-aliased coat pattern preview swatch tinted live with
+/// the active companion's `fur`, `fur2`, `accent`, `eye`, and `outline` colors.
+pub fn make_gpui_pattern_swatch(
+    style: &Style,
+    pattern: Pattern,
+    width: usize,
+    height: usize,
+) -> Arc<RenderImage> {
+    let fur = parse_hex(&style.fur, [0x1A, 0x1A, 0x20]);
+    let fur2 = parse_hex(&style.fur2, [0x42, 0x3D, 0x38]);
+    let accent = parse_hex(&style.accent, [0xE5, 0xB4, 0x37]);
+    let eye = parse_hex(&style.eye, [0xE5, 0xB4, 0x37]);
+    let outline = parse_hex(&style.outline, [0xFA, 0xFA, 0xF7]);
+
+    let mix = |a: [u8; 3], b: [u8; 3], t: f32| -> [u8; 3] {
+        let t = t.clamp(0.0, 1.0);
+        [
+            (a[0] as f32 * (1.0 - t) + b[0] as f32 * t).clamp(0.0, 255.0) as u8,
+            (a[1] as f32 * (1.0 - t) + b[1] as f32 * t).clamp(0.0, 255.0) as u8,
+            (a[2] as f32 * (1.0 - t) + b[2] as f32 * t).clamp(0.0, 255.0) as u8,
+        ]
+    };
+
+    let smoothstep = |e0: f32, e1: f32, x: f32| -> f32 {
+        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+
+    let mut bgra = vec![0u8; width * height * 4];
+    let wf = width as f32;
+    let hf = height as f32;
+    let rad = 0.14f32;
+
+    for y in 0..height {
+        let v = (y as f32 + 0.5) / hf;
+        for x in 0..width {
+            let u = (x as f32 + 0.5) / wf;
+            let mut col: [u8; 3];
+
+            match pattern {
+                Pattern::Solid => {
+                    // Subtle matte coat texture + delicate top/bottom sheen band so dark fur reads nicely
+                    let tuft = (1.0 - smoothstep(0.0, 0.04, ((u - 0.5).abs() * 1.4 - (v - 0.34).abs()).abs()))
+                        * smoothstep(0.28, 0.32, v)
+                        * (1.0 - smoothstep(0.42, 0.46, v));
+                    let soft_lift = (1.0 - v) * 0.08 + tuft * 0.14;
+                    col = mix(fur, [255, 255, 255], soft_lift);
+                }
+                Pattern::Tabby => {
+                    // Curved mackerel stripes + classic forehead M ridges
+                    let wave = (u * 3.14159 * 2.0).sin() * 0.07;
+                    let s1 = 1.0 - smoothstep(0.05, 0.095, (v - 0.24 - wave).abs());
+                    let s2 = 1.0 - smoothstep(0.055, 0.10, (v - 0.50 + wave * 0.8).abs());
+                    let s3 = 1.0 - smoothstep(0.05, 0.095, (v - 0.77 - wave * 0.9).abs());
+                    let vert = (1.0 - smoothstep(0.04, 0.08, (u - 0.5).abs()))
+                        * (1.0 - smoothstep(0.0, 0.08, (v - 0.45).max(0.0)));
+                    let mask = (s1.max(s2).max(s3).max(vert * 0.7)).clamp(0.0, 1.0);
+                    let stripe_col = if fur2 == fur {
+                        mix(fur, [20, 18, 16], 0.42)
+                    } else {
+                        fur2
+                    };
+                    col = mix(fur, stripe_col, mask * 0.92);
+                }
+                Pattern::Tuxedo => {
+                    // Crisp white V-shaped chest bib + lower paws + tiny bowtie collar pip
+                    let bib_half = 0.06 + (1.0 - v) * 0.34;
+                    let bib = (1.0 - smoothstep(bib_half - 0.03, bib_half + 0.03, (u - 0.5).abs()))
+                        * smoothstep(0.18, 0.24, v);
+                    let lower = smoothstep(0.76, 0.82, v);
+                    let bib_col = if fur2 == fur { [248, 246, 240] } else { fur2 };
+                    col = mix(fur, bib_col, bib.max(lower));
+                    // Subtle accent bow knot in center of collar
+                    let knot = 1.0 - smoothstep(0.06, 0.09, ((u - 0.5) * 1.1).hypot((v - 0.26) * 1.2));
+                    let bow_l = 1.0 - smoothstep(0.05, 0.08, ((u - 0.39) * 0.8).hypot((v - 0.26) * 1.7));
+                    let bow_r = 1.0 - smoothstep(0.05, 0.08, ((u - 0.61) * 0.8).hypot((v - 0.26) * 1.7));
+                    col = mix(col, accent, bow_l.max(bow_r).max(knot));
+                }
+                Pattern::Patches => {
+                    // Organic calico / bicolor patches
+                    let p1 = 1.0 - smoothstep(0.28, 0.32, ((u - 0.20) * 1.05).hypot((v - 0.26) * 0.95));
+                    let p2 = 1.0 - smoothstep(0.30, 0.34, ((u - 0.84) * 0.95).hypot((v - 0.72) * 0.9));
+                    let p3 = 1.0 - smoothstep(0.18, 0.22, ((u - 0.68) * 1.2).hypot((v - 0.20) * 1.1));
+                    let c2 = if fur2 == fur { [230, 152, 74] } else { fur2 };
+                    col = mix(fur, c2, p1.max(p3));
+                    col = mix(col, accent, p2 * 0.95);
+                }
+                Pattern::Points => {
+                    // Soft Siamese dark muzzle/mask vignette blending smoothly into cream/fur
+                    let d = ((u - 0.5) * 0.92).hypot((v - 0.54) * 1.08);
+                    let mask = 1.0 - smoothstep(0.18, 0.44, d);
+                    let edge = smoothstep(0.38, 0.62, d);
+                    let pt_col = if fur2 == fur {
+                        mix(fur, [52, 40, 32], 0.62)
+                    } else {
+                        fur2
+                    };
+                    col = mix(fur, pt_col, mask.max(edge * 0.55));
+                    // Tiny bright eye glints hint
+                    let el = 1.0 - smoothstep(0.04, 0.065, ((u - 0.37) * 1.2).hypot(v - 0.46));
+                    let er = 1.0 - smoothstep(0.04, 0.065, ((u - 0.63) * 1.2).hypot(v - 0.46));
+                    col = mix(col, eye, el.max(er) * 0.85);
+                }
+                Pattern::Spots => {
+                    let spots: [(f32, f32, f32); 7] = [
+                        (0.20, 0.26, 0.11),
+                        (0.50, 0.20, 0.085),
+                        (0.79, 0.30, 0.12),
+                        (0.34, 0.56, 0.105),
+                        (0.66, 0.58, 0.095),
+                        (0.18, 0.80, 0.09),
+                        (0.82, 0.82, 0.10),
+                    ];
+                    let sp_col = if fur2 == fur {
+                        mix(fur, [24, 22, 20], 0.55)
+                    } else {
+                        fur2
+                    };
+                    let mut m = 0.0f32;
+                    for &(sx, sy, sr) in &spots {
+                        let d = ((u - sx) * 1.15).hypot(v - sy);
+                        m = m.max(1.0 - smoothstep(sr - 0.025, sr + 0.025, d));
+                    }
+                    col = mix(fur, sp_col, m);
+                }
+                Pattern::Suit => {
+                    // Hero domino mask band + glowing angular eyes + chest emblem stripe
+                    let mask_band = (1.0 - smoothstep(0.16, 0.21, (v - 0.44).abs()))
+                        * (1.0 - smoothstep(0.42, 0.48, (u - 0.5).abs()));
+                    let belt = 1.0 - smoothstep(0.06, 0.095, (v - 0.82).abs());
+                    col = mix(fur, accent, mask_band.max(belt * 0.85));
+                    // Hero eye slits
+                    let el = 1.0 - smoothstep(0.055, 0.085, ((u - 0.34) * 0.85).hypot((v - 0.44) * 1.7));
+                    let er = 1.0 - smoothstep(0.055, 0.085, ((u - 0.66) * 0.85).hypot((v - 0.44) * 1.7));
+                    col = mix(col, [250, 250, 248], el.max(er));
+                    // Tiny V-trim at nose bridge
+                    let vtrim = (1.0 - smoothstep(0.025, 0.05, (v - 0.56 - (u - 0.5).abs() * 0.5).abs()))
+                        * (1.0 - smoothstep(0.12, 0.16, (u - 0.5).abs()));
+                    col = mix(col, outline, vtrim * 0.5);
+                }
+                Pattern::Hood => {
+                    // Curved hero cowl hood framing the face opening
+                    let opening = ((u - 0.5) * 1.08).hypot((v - 0.62) * 0.92);
+                    let in_face = 1.0 - smoothstep(0.28, 0.33, opening);
+                    let trim = 1.0 - smoothstep(0.022, 0.045, (opening - 0.31).abs());
+                    col = mix(accent, fur, in_face);
+                    col = mix(col, outline, trim * 0.45);
+                    // Subtle eye glints inside hood
+                    let el = 1.0 - smoothstep(0.04, 0.065, ((u - 0.40) * 1.2).hypot(v - 0.58));
+                    let er = 1.0 - smoothstep(0.04, 0.065, ((u - 0.60) * 1.2).hypot(v - 0.58));
+                    col = mix(col, eye, el.max(er) * 0.9);
+                }
+            }
+
+            // Rounded rectangle SDF alpha clip with clean inner edge border
+            let d = sd_round_rect(u, v, 0.5, 0.5, 0.49, 0.49, rad);
+            let alpha = (0.5 - d * wf.min(hf) / 1.25).clamp(0.0, 1.0);
+            if alpha > 0.001 {
+                let border = (1.0 - smoothstep(0.012, 0.042, d.abs())) * 0.25;
+                let final_c = mix(col, outline, border);
+                let idx = (y * width + x) * 4;
+                bgra[idx] = final_c[2];
+                bgra[idx + 1] = final_c[1];
+                bgra[idx + 2] = final_c[0];
+                bgra[idx + 3] = (alpha * 255.0).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+
+    let img = RgbaImage::from_raw(width as u32, height as u32, bgra)
+        .unwrap_or_else(|| RgbaImage::new(width as u32, height as u32));
+    Arc::new(RenderImage::new(smallvec![Frame::new(img)]))
+}
+
 /// Generate ksni::Icon (ARGB32 big-endian) for the KDE Plasma system tray.
 #[cfg(target_os = "linux")]
 pub fn make_tray_icon(style: &Style, enabled: bool, muted: bool, size: usize) -> ksni::Icon {
