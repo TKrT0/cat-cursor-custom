@@ -707,6 +707,7 @@ pub struct CatStudioView {
     stage: StageRenderer,
     stage_image: Arc<RenderImage>,
     pending_drop_images: Vec<Arc<RenderImage>>,
+    last_anim_tick: Instant,
     last_stage_tick: Instant,
     synced_revision: u64,
     avatars: HashMap<String, Arc<RenderImage>>,
@@ -722,10 +723,8 @@ pub struct CatStudioView {
     slider_bounds: Rc<RefCell<HashMap<SliderKey, Bounds<Pixels>>>>,
     sv_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
     hue_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
-    // 60 FPS spring-interpolated switch progress [0.0..1.0]
+    // Spring-interpolated switch progress [0.0..1.0]
     switch_anim: HashMap<&'static str, f32>,
-    // Tracks whether Studio window is currently focused to throttle background GPU preview
-    window_focused: Arc<std::sync::atomic::AtomicBool>,
     // Zed-style Ctrl+K command palette
     palette_open: bool,
     palette_query: String,
@@ -746,8 +745,7 @@ impl CatStudioView {
         let stage_image = stage.step_and_render(1.0 / 60.0);
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle);
-        let window_focused = Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let wf_loop = window_focused.clone();
+        let now = Instant::now();
 
         let mut view = Self {
             shared,
@@ -756,7 +754,8 @@ impl CatStudioView {
             stage,
             stage_image,
             pending_drop_images: Vec::new(),
-            last_stage_tick: Instant::now(),
+            last_anim_tick: now,
+            last_stage_tick: now,
             synced_revision: rev,
             avatars: HashMap::new(),
             active_tab: 0,
@@ -772,53 +771,35 @@ impl CatStudioView {
             sv_bounds: Rc::new(RefCell::new(None)),
             hue_bounds: Rc::new(RefCell::new(None)),
             switch_anim: HashMap::new(),
-            window_focused,
             palette_open: false,
             palette_query: String::new(),
             palette_selected: 0,
         };
         view.rebuild_avatars();
 
-        // Adaptive Studio stage ticker: 60 FPS when focused, 20 FPS when unfocused in background
-        cx.spawn(async move |this, cx| {
-            loop {
-                let ms = if wf_loop.load(std::sync::atomic::Ordering::Relaxed) {
-                    16
-                } else {
-                    50
-                };
-                cx.background_executor()
-                    .timer(Duration::from_millis(ms))
-                    .await;
-                let ok = this.update(cx, |view, cx| {
-                    view.tick_stage();
-                    cx.notify();
-                });
-                if ok.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-
         view
     }
 
     fn rebuild_avatars(&mut self) {
-        self.avatars.clear();
+        for (_, old) in self.avatars.drain() {
+            self.pending_drop_images.push(old);
+        }
         let st = self.shared.lock().unwrap();
         for s in st.builtins.iter().chain(st.customs.iter()) {
             self.avatars.insert(s.id.clone(), make_gpui_avatar(s, 72));
         }
     }
 
-    fn tick_stage(&mut self) {
+    /// Advances UI switch springs and (at <= 60 FPS focused / <= 20 FPS unfocused) renders
+    /// the next OpenGL preview frame, immediately dropping the previous GPU texture so memory
+    /// never accumulates when Wayland/Windows pauses frame callbacks while minimized or hidden.
+    fn tick_stage(&mut self, window: &mut Window) {
         let now = Instant::now();
-        let dt = now
-            .duration_since(self.last_stage_tick)
+        let anim_dt = now
+            .duration_since(self.last_anim_tick)
             .as_secs_f64()
             .clamp(0.001, 0.05);
-        self.last_stage_tick = now;
+        self.last_anim_tick = now;
 
         let (rev, style, toy, settings) = {
             let st = self.shared.lock().unwrap();
@@ -829,14 +810,16 @@ impl CatStudioView {
                 st.settings.clone(),
             )
         };
+        let mut force_render = false;
         if rev != self.synced_revision {
             self.synced_revision = rev;
             self.stage.set_style(&style);
             self.stage.set_toy(toy);
             self.rebuild_avatars();
+            force_render = true;
         }
 
-        // Smooth 60 FPS exponential ease-out for every toggle switch
+        // Smooth exponential ease-out for every toggle switch
         let targets: [(&'static str, bool); 7] = [
             ("sw-nose", style.nose),
             ("sw-dot", settings.show_dot),
@@ -846,7 +829,7 @@ impl CatStudioView {
             ("sw-autostart", is_autostart_enabled()),
             ("sw-snd", settings.sounds),
         ];
-        let lerp = (1.0 - (-18.0 * dt as f32).exp()).clamp(0.05, 1.0);
+        let lerp = (1.0 - (-18.0 * anim_dt as f32).exp()).clamp(0.05, 1.0);
         for (k, on) in targets {
             let target = if on { 1.0 } else { 0.0 };
             let entry = self.switch_anim.entry(k).or_insert(target);
@@ -856,9 +839,19 @@ impl CatStudioView {
             }
         }
 
-        let next = self.stage.step_and_render(dt);
-        let old = std::mem::replace(&mut self.stage_image, next);
-        self.pending_drop_images.push(old);
+        let min_interval = if window.is_window_active() {
+            Duration::from_millis(16)
+        } else {
+            Duration::from_millis(50)
+        };
+        let stage_elapsed = now.duration_since(self.last_stage_tick);
+        if force_render || stage_elapsed >= min_interval {
+            let stage_dt = stage_elapsed.as_secs_f64().clamp(0.001, 0.05);
+            self.last_stage_tick = now;
+            let next = self.stage.step_and_render(stage_dt);
+            let old = std::mem::replace(&mut self.stage_image, next);
+            let _ = window.drop_image(old);
+        }
     }
 
     fn get_color_field(style: &Style, field: &str) -> String {
@@ -1878,11 +1871,11 @@ impl CatStudioView {
 
 impl Render for CatStudioView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.window_focused
-            .store(window.is_window_active(), std::sync::atomic::Ordering::Relaxed);
+        self.tick_stage(window);
         for old in self.pending_drop_images.drain(..) {
             let _ = window.drop_image(old);
         }
+        window.request_animation_frame();
 
         let is_maximized = window.is_maximized();
         let (
