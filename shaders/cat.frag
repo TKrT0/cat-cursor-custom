@@ -217,39 +217,23 @@ vec4 shade(vec2 at) {
         }
         if (animal == 1 && part == 7 && pat < 6) col = uInner.rgb;
         if (animal == 3 && part == 12) col = uFur2.rgb;
-        if (animal == 6 && pat < 6) {
-            // Chonky Raccoon (Manitas): clean solid coat (no body texture), white eyebrows & cheeks,
-            // dark bandit mask + forehead bridge, white ear rims, dark paws, ringed tail.
+        if (animal == 6 && pat == 0) {
             if (part == 2 && hh > 0.0 && f > 0.0) {
                 float se = aa / uHeadC.w;
-                // White lower cheeks & muzzle base
                 float cheek = cover(length(vec2(l * 0.88, uu + 0.52)) - 0.52, se * 1.8);
-                col = mix(col, uInner.rgb, cheek);
-                // White eyebrow crescents above each eye
                 float brow = cover(length(vec2((abs(l) - 0.36) * 0.85, (uu - 0.25) * 1.9)) - 0.24, se * 1.8);
-                col = mix(col, uInner.rgb, brow);
-                // Dark bandit mask around eyes + vertical forehead bridge
-                float eyePatch = cover(length(vec2((abs(l) - 0.42) * 0.82, (uu + 0.02) * 1.45)) - 0.36, se * 1.6);
-                float bridge = cover(max(abs(l) - 0.095, abs(uu - 0.16) - 0.34), se * 1.6);
-                float mask = max(eyePatch, bridge);
-                col = mix(col, uFur2.rgb, mask);
+                float mask = max(
+                    cover(length(vec2((abs(l) - 0.42) * 0.82, (uu + 0.02) * 1.45)) - 0.36, se * 1.6),
+                    cover(max(abs(l) - 0.095, abs(uu - 0.16) - 0.34), se * 1.6)
+                );
+                col = mix(mix(col, uInner.rgb, max(cheek, brow)), uFur2.rgb, mask);
             }
-            if (part == 12) {
-                float noseBridge = smoothstep(0.25, 0.65, dorsal);
-                col = mix(uInner.rgb, uFur2.rgb, noseBridge * 0.7);
-            }
+            if (part == 12) col = mix(uInner.rgb, uFur2.rgb, smoothstep(0.25, 0.65, dorsal) * 0.7);
             if (part == 7) col = uFur2.rgb;
-            if (part == 8) {
-                float d = (w.info.w > 0.0) ? dEar : dEar2;
-                float rimW = 1.0 - cover(d + 2.4, aa * 1.8);
-                col = mix(uFur2.rgb, uInner.rgb, clamp(rimW, 0.0, 1.0));
-            }
-            if (part == 9) {
-                float ring = smoothstep(0.44, 0.52, fract(T * 4.2)) + smoothstep(0.84, 0.90, T);
-                col = mix(col, uFur2.rgb, clamp(ring, 0.0, 1.0));
-            }
+            if (part == 8) col = mix(uFur2.rgb, uInner.rgb, clamp(1.0 - cover(((w.info.w > 0.0) ? dEar : dEar2) + 2.4, aa * 1.8), 0.0, 1.0));
+            if (part == 9) col = mix(col, uFur2.rgb, clamp(smoothstep(0.44, 0.52, fract(T * 4.2)) + smoothstep(0.84, 0.90, T), 0.0, 1.0));
         }
-        if (part == 8 && animal != 4 && animal != 6) {
+        if (part == 8 && animal != 4 && !(animal == 6 && pat == 0)) {
             float d = (w.info.w > 0.0) ? dEar : dEar2;
             float low = (animal == 3) ? 1.0 : smoothstep(0.12, 0.5, T);
             col = mix(col, uInner.rgb, cover(d + 2.9, aa * 2.0) * smoothstep(0.15, 0.4, vF.z) * low);

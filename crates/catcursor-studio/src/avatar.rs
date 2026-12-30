@@ -168,6 +168,7 @@ fn render_avatar_rgba(style: &Style, size: usize, sleepy: bool, badge: Option<[u
                 .min(sd_round_rect(x, y, 0.81, 0.56, 0.10, 0.20, 0.08)),
             Animal::Raccoon => sd_ellipse(x, y, 0.26, 0.29, 0.11, 0.13)
                 .min(sd_ellipse(x, y, 0.74, 0.29, 0.11, 0.13)),
+            Animal::Rock => 1.0,
             _ => sd_triangle(x, y, (0.20, 0.48), (0.16, 0.13), (0.42, 0.32))
                 .min(sd_triangle(x, y, (0.80, 0.48), (0.84, 0.13), (0.58, 0.32))),
         }
@@ -184,7 +185,7 @@ fn render_avatar_rgba(style: &Style, size: usize, sleepy: bool, badge: Option<[u
     cv.fill_sdf([base_col[0], base_col[1], base_col[2], 255], sil_sdf);
 
     // Inner ears
-    if animal != Animal::Dog {
+    if !matches!(animal, Animal::Dog | Animal::Rock) {
         let inner_sdf = |x: f32, y: f32| -> f32 {
             match animal {
                 Animal::Bunny => sd_ellipse(x, y, 0.34, 0.28, 0.045, 0.14)
@@ -200,29 +201,25 @@ fn render_avatar_rgba(style: &Style, size: usize, sleepy: bool, badge: Option<[u
         cv.fill_sdf([inner[0], inner[1], inner[2], 255], inner_sdf);
     }
 
-    // Raccoon white ear rims, white eyebrows/cheeks, and dark bandit mask
-    if animal == Animal::Raccoon {
-        cv.fill_sdf([inner[0], inner[1], inner[2], 255], |x, y| {
-            head_sdf(x, y).max(sd_ellipse(x, y, 0.50, hy + 0.16, 0.24, 0.16))
-        });
-        cv.fill_sdf([inner[0], inner[1], inner[2], 255], |x, y| {
-            head_sdf(x, y).max(
-                sd_ellipse(x, y, 0.36, hy - 0.13, 0.11, 0.045)
-                    .min(sd_ellipse(x, y, 0.64, hy - 0.13, 0.11, 0.045)),
-            )
-        });
-        cv.fill_sdf([fur2[0], fur2[1], fur2[2], 255], |x, y| {
-            head_sdf(x, y).max(
-                sd_ellipse(x, y, 0.35, hy - 0.01, 0.15, 0.09)
-                    .min(sd_ellipse(x, y, 0.65, hy - 0.01, 0.15, 0.09))
-                    .min(sd_round_rect(x, y, 0.50, hy - 0.06, 0.032, 0.12, 0.02)),
-            )
-        });
-    }
-
     // Face markings clipped inside head
     let mark_col = if pat == Pattern::Hood { fur } else { fur2 };
     match pat {
+        Pattern::Solid if animal == Animal::Raccoon => {
+            cv.fill_sdf([inner[0], inner[1], inner[2], 255], |x, y| {
+                head_sdf(x, y).max(
+                    sd_ellipse(x, y, 0.50, hy + 0.16, 0.24, 0.16)
+                        .min(sd_ellipse(x, y, 0.36, hy - 0.13, 0.11, 0.045))
+                        .min(sd_ellipse(x, y, 0.64, hy - 0.13, 0.11, 0.045)),
+                )
+            });
+            cv.fill_sdf([fur2[0], fur2[1], fur2[2], 255], |x, y| {
+                head_sdf(x, y).max(
+                    sd_ellipse(x, y, 0.35, hy - 0.01, 0.15, 0.09)
+                        .min(sd_ellipse(x, y, 0.65, hy - 0.01, 0.15, 0.09))
+                        .min(sd_round_rect(x, y, 0.50, hy - 0.06, 0.032, 0.12, 0.02)),
+                )
+            });
+        }
         Pattern::Tuxedo => {
             cv.fill_sdf([mark_col[0], mark_col[1], mark_col[2], 255], |x, y| {
                 head_sdf(x, y).max(sd_ellipse(x, y, 0.50, hy + 0.18, 0.23, 0.18))

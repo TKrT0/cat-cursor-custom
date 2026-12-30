@@ -116,6 +116,7 @@ impl SoundEngine {
                 3 => "voice-bear",
                 4 => "voice-dog",
                 5 => "voice-picture",
+                7 => return,
                 _ => "voice-cat",
             },
             _ => return,
