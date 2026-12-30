@@ -39,6 +39,7 @@ jobs:
             libpulse-dev \
             libvulkan-dev \
             libxkbcommon-dev \
+            libxkbcommon-x11-dev \
             libfontconfig1-dev \
             libfreetype-dev \
             libxcb1-dev \
