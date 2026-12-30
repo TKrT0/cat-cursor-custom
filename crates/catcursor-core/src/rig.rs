@@ -187,9 +187,16 @@ pub fn build_rig(
     // Torso
     let axis = (pose.chest - pose.hip).normalize();
     let dorsal = (V3::new(-axis.z, 0.0, axis.x) + V3::new(0.0, 0.0, 0.001)).normalize();
-    let hr = pose.hip_r * s.chub;
-    let cr = pose.chest_r * s.chub;
+    let is_raccoon = s.animal == Animal::Raccoon;
+    let hr = pose.hip_r * s.chub * if is_raccoon { 1.18 } else { 1.0 };
+    let cr = pose.chest_r * s.chub * if is_raccoon { 1.08 } else { 1.0 };
     add(pose.hip, hr, pose.chest, cr, Part::Body, 0.0, dorsal, 0.0, 1.0, 0.0);
+    if is_raccoon {
+        // Pear-shaped chonky raccoon loaf belly & rounded rump
+        let belly_a = pose.hip.mix(pose.chest, 0.28) + V3::new(0.0, 0.0, -2.5);
+        let belly_b = pose.hip.mix(pose.chest, 0.62) + V3::new(0.0, 0.0, -1.5);
+        add(belly_a, hr * 1.12, belly_b, cr * 1.08, Part::Body, 9.0, dorsal, 0.2, 0.8, 0.0);
+    }
 
     // Head frame
     let cyaw = pose.head_yaw.cos();
@@ -206,14 +213,40 @@ pub fn build_rig(
     let hs = s.head * 1.1;
     let head_pt = |f: f32, l: f32, u: f32| -> V3 { pose.head + (f_dir * f + l_dir * l + u_dir * u) * hs };
 
-    let neck_end = pose.chest.mix(pose.head, 0.6);
-    add(pose.chest, cr * 0.92, neck_end, 13.0 * hs, Part::Neck, 9.0, dorsal, 0.0, 1.0, 0.0);
+    let neck_end = pose.chest.mix(pose.head, if is_raccoon { 0.72 } else { 0.6 });
+    let neck_r = if is_raccoon { 16.5 * hs } else { 13.0 * hs };
+    add(pose.chest, cr * 0.94, neck_end, neck_r, Part::Neck, 9.0, dorsal, 0.0, 1.0, 0.0);
     let head_r = 19.0 * hs;
     add(head_pt(-1.5, 0.0, 2.0), 18.0 * hs, head_pt(3.0, 0.0, -3.0), 16.0 * hs, Part::Head, 8.0, u_dir, 0.0, 1.0, 0.0);
+    if is_raccoon {
+        // Wide fluffy raccoon cheeks tapering toward the little pointed muzzle
+        for side in [1.0f32, -1.0f32] {
+            add(
+                head_pt(-1.0, side * 7.5, -2.5),
+                11.5 * hs,
+                head_pt(3.5, side * 11.5, -5.0),
+                10.2 * hs,
+                Part::Head,
+                7.5,
+                u_dir,
+                0.0,
+                1.0,
+                side,
+            );
+        }
+    }
 
-    if matches!(s.animal, Animal::Fox | Animal::Dog) {
-        let tip_len = if s.animal == Animal::Fox { 23.0 } else { 19.0 };
-        let tip_r = if s.animal == Animal::Fox { 3.2 } else { 7.0 };
+    if matches!(s.animal, Animal::Fox | Animal::Dog | Animal::Raccoon) {
+        let tip_len = match s.animal {
+            Animal::Fox => 23.0,
+            Animal::Raccoon => 16.0,
+            _ => 19.0,
+        };
+        let tip_r = match s.animal {
+            Animal::Fox => 3.2,
+            Animal::Raccoon => 4.2,
+            _ => 7.0,
+        };
         add(head_pt(8.0, 0.0, -6.0), 10.0 * hs, head_pt(tip_len, 0.0, -7.0), tip_r * hs, Part::Muzzle, 5.0, u_dir, 0.0, 1.0, 0.0);
     }
     if s.animal == Animal::Bear {
@@ -256,6 +289,13 @@ pub fn build_rig(
                 add(head_pt(-2.0, side * 13.0, 12.0), 6.0, mid, 7.5 * e, Part::Ear, 3.0, f_dir, 0.0, 0.5, side);
                 add(mid, 7.5 * e, tip, 6.0 * e, Part::Ear, 2.0, f_dir, 0.5, 1.0, side);
             }
+            Animal::Raccoon => {
+                let tall = (14.5 - 4.0 * back) * e * (1.0 - pose.tuck * 0.55);
+                let mid = head_pt(-2.0 - 3.0 * back, side * (12.5 + 1.5 * back), 10.0 + tall * 0.5);
+                let tip = head_pt(-3.0 - 7.5 * back, side * (14.0 + 3.5 * back), 10.0 + tall);
+                add(head_pt(-1.5, side * 10.5, 8.5), 8.2, mid, 6.8, Part::Ear, 4.0, f_dir, 0.0, 0.5, side);
+                add(mid, 6.8, tip, 4.8 + pose.tuck * 1.5, Part::Ear, 3.0, f_dir, 0.5, 1.0, side);
+            }
             _ => {
                 let tall = (24.0 - 6.0 * back) * e * (1.0 - pose.tuck * 0.55);
                 let mid = head_pt(-2.5 - 4.0 * back, side * (11.0 + 2.0 * back), 9.0 + tall * 0.5);
@@ -270,12 +310,21 @@ pub fn build_rig(
     let mut leg = |root: V3, paw: V3, front: bool| {
         let bend = if front { -2.0 } else { 4.0 };
         let knee = root.mix(paw, 0.52) + V3::new(bend, 0.0, 0.0);
-        let foot = paw + V3::new(3.2, 0.0, 0.0);
+        let foot = paw + V3::new(if is_raccoon { 2.4 } else { 3.2 }, 0.0, 0.0);
+        let upper_r = if is_raccoon {
+            if front { 7.6 } else { 9.2 }
+        } else if front {
+            8.0
+        } else {
+            9.4
+        };
+        let low_r = if is_raccoon { 5.4 } else { 6.0 };
+        let paw_r = if is_raccoon { 4.8 } else { 6.0 };
         add(
             root,
-            if front { 8.0 } else { 9.4 },
+            upper_r,
             knee,
-            6.7,
+            if is_raccoon { 6.0 } else { 6.7 },
             if front { Part::Foreleg } else { Part::Hindleg },
             6.0,
             up_z,
@@ -285,9 +334,9 @@ pub fn build_rig(
         );
         add(
             knee,
-            6.7,
+            if is_raccoon { 6.0 } else { 6.7 },
             paw,
-            6.0,
+            low_r,
             if front { Part::Forelow } else { Part::Hindlow },
             4.0,
             up_z,
@@ -295,7 +344,7 @@ pub fn build_rig(
             1.0,
             0.0,
         );
-        add(paw, 6.2, foot, 6.0, Part::Paw, 2.0, up_z, 0.0, 1.0, 0.0);
+        add(paw, paw_r + 0.2, foot, paw_r, Part::Paw, 2.0, up_z, 0.0, 1.0, 0.0);
     };
     leg(pose.chest + V3::new(0.0, 6.0, -3.0), pose.fl, true);
     leg(pose.chest + V3::new(0.0, -6.0, -3.0), pose.fr, true);
@@ -313,11 +362,18 @@ pub fn build_rig(
         add(n, 7.0 * s.tail, n + V3::new(-1.0, 0.0, 1.0), 7.0 * s.tail, part, 1.0, up_z, 0.0, 1.0, 0.0);
     } else {
         let n = 18usize;
-        let seg = 60.0 * s.tail * (1.0 - pose.tuck * 0.55) / (n as f32);
+        let base_len = if is_raccoon { 44.0 } else { 60.0 };
+        let seg = base_len * s.tail * (1.0 - pose.tuck * 0.55) / (n as f32);
         let rad = |t: f32| -> f32 {
-            let thin = 5.2 - 2.2 * t;
-            thin + (s.fluff - 1.0) * 4.2 * (PI * (0.12 + t * 0.86).min(1.0)).sin()
-                + if t == 0.0 { 0.8 } else { 0.0 }
+            if is_raccoon {
+                // Thick plush raccoon tail with a rounded blunt tip
+                let plush = 6.2 + (s.fluff - 1.0).max(0.0) * 2.4 * (PI * (0.15 + t * 0.78).min(1.0)).sin();
+                plush * (1.0 - 0.12 * t)
+            } else {
+                let thin = 5.2 - 2.2 * t;
+                thin + (s.fluff - 1.0) * 4.2 * (PI * (0.12 + t * 0.86).min(1.0)).sin()
+                    + if t == 0.0 { 0.8 } else { 0.0 }
+            }
         };
         for i in 0..n {
             let dir = V3::new(-el.cos() * sd.cos(), el.cos() * sd.sin(), el.sin());
