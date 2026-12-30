@@ -4,12 +4,18 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "==> 1/2 Building and testing Rust workspace (catcursor-core + GPUI cat-cursor Studio)..."
-cargo test --release -p catcursor-core
+cargo test --release --workspace
 cargo build --release --workspace
 
-echo "==> 2/2 Building KWin 6 effect plugin (catcursor_effect.so)..."
-cmake -B build-kwin -S kwin-effect -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-cmake --build build-kwin -j"$(nproc)"
+BUILD_KWIN=0
+if [[ "${1:-}" != "--wlroots" ]] && command -v cmake >/dev/null 2>&1 && pkg-config --exists kwin 2>/dev/null; then
+    echo "==> 2/2 Building KWin 6 effect plugin (catcursor_effect.so)..."
+    cmake -B build-kwin -S kwin-effect -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build build-kwin -j"$(nproc)"
+    BUILD_KWIN=1
+else
+    echo "==> 2/2 Skipping KWin 6 plugin (wlroots / wlr-layer-shell mode)."
+fi
 
 if [[ "${1:-}" == "--install" ]]; then
     echo "==> Stopping previous Cat Cursor instances and unloading active KWin effect..."
@@ -19,8 +25,10 @@ if [[ "${1:-}" == "--install" ]]; then
     kwriteconfig6 --file kwinrc --group Plugins --key catcursorEnabled --delete 2>/dev/null || true
 
     echo "==> Installing KWin plugin, GPUI cat-cursor binary, icons, and desktop entry..."
-    sudo rm -f /usr/lib/qt6/plugins/kwin/effects/plugins/catcursor.so
-    sudo cmake --install build-kwin
+    if [[ "$BUILD_KWIN" == "1" ]]; then
+        sudo rm -f /usr/lib/qt6/plugins/kwin/effects/plugins/catcursor.so
+        sudo cmake --install build-kwin
+    fi
     sudo install -Dm755 target/release/cat-cursor /usr/bin/cat-cursor
     sudo install -Dm644 packaging/cat-cursor.desktop /usr/share/applications/cat-cursor.desktop
     sudo install -Dm644 packaging/cat-cursor.svg /usr/share/icons/hicolor/scalable/apps/cat-cursor.svg
