@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cat Cursor — Live Pet & Shader Preview</title>
+<style>
+  :root { color-scheme: dark; --bg: #111318; --panel: #191d26; --border: #2a3140; --text: #e6ebf5; --muted: #8b95aa; --accent: #5fa8ff; }
+  * { box-sizing: border-box; font-family: ui-sans-serif, system-ui, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); display: grid; grid-template-columns: 1fr 380px; height: 100vh; overflow: hidden; }
+  #stage-wrap { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 45%, #1d2330, #0d1016); }
+  canvas { width: 520px; height: 476px; cursor: grab; border-radius: 14px; border: 1px solid var(--border); background: repeating-conic-gradient(#1a1f2b 0% 25%, #141822 0% 50%) 50% / 20px 20px; }
+  canvas:active { cursor: grabbing; }
+  #hud { position: absolute; top: 14px; left: 16px; display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); }
+  .pill { background: #1c2230; border: 1px solid var(--border); padding: 4px 10px; border-radius: 999px; }
+  .pill.ok { color: #7ae582; border-color: #2c5e34; }
+  .pill.err { color: #ff7b7b; border-color: #6b2424; }
+  #shader-err { position: absolute; bottom: 14px; left: 16px; right: 16px; background: #2c1418; border: 1px solid #8c2d37; color: #ffb3b8; padding: 10px 12px; border-radius: 8px; font-family: monospace; font-size: 12px; white-space: pre-wrap; display: none; max-height: 160px; overflow: auto; }
+  aside { background: var(--panel); border-left: 1px solid var(--border); padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  button, select { background: #232938; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--accent); }
+  button.active { background: #264266; border-color: var(--accent); }
+  .row { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+  .row label { width: 72px; color: var(--muted); }
+  .row input[type=range] { flex: 1; }
+  .row input[type=color] { width: 34px; height: 24px; border: none; background: none; padding: 0; cursor: pointer; }
+  textarea { width: 100%; height: 190px; background: #0f1218; color: #cdd6f4; border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-family: ui-monospace, monospace; font-size: 11px; resize: vertical; }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <div id="hud">
+    <span class="pill ok" id="status">Shader live</span>
+    <span class="pill">Drag canvas to rotate 360</span>
+    <label class="pill" style="cursor:pointer"><input type="checkbox" id="autospin"> Auto-spin</label>
+  </div>
+  <canvas id="gl" width="520" height="476"></canvas>
+  <div id="shader-err"></div>
+</div>
+
+<aside>
+  <h2>Built-in Pets</h2>
+  <div class="grid" id="pets"></div>
+
+  <h2>Animation</h2>
+  <div class="row">
+    <select id="act" style="flex:1">
+      <option value="0">Idle</option>
+      <option value="1">Walk</option>
+      <option value="2">Run</option>
+      <option value="3">Sit</option>
+      <option value="4">Sleep</option>
+      <option value="5">Wake</option>
+      <option value="6">Stretch</option>
+      <option value="7">LeftPaw</option>
+      <option value="8">RightPaw</option>
+      <option value="9">BothPaws</option>
+      <option value="10">Drag</option>
+      <option value="11">Fall</option>
+      <option value="12">Purr</option>
+      <option value="13">Loading</option>
+      <option value="14">Meow</option>
+      <option value="15">Roll</option>
+      <option value="16">Play</option>
+    </select>
+    <button id="reload-shader">Reload GLSL</button>
+  </div>
+
+  <h2>Quick Tweak</h2>
+  <div class="row"><label>Species</label>
+    <select id="animal" style="flex:1">
+      <option value="cat">Cat</option><option value="fox">Fox</option><option value="bunny">Bunny</option>
+      <option value="bear">Bear</option><option value="dog">Dog</option><option value="raccoon">Raccoon</option>
+    </select>
+  </div>
+  <div class="row"><label>Coat</label>
+    <input type="color" id="c-fur" title="Fur"><input type="color" id="c-fur2" title="Secondary">
+    <input type="color" id="c-inner" title="Inner/Cheeks"><input type="color" id="c-outline" title="Outline">
+  </div>
+  <div class="row"><label>Body</label><input type="range" id="s-chub" min="0.7" max="1.4" step="0.02"></div>
+  <div class="row"><label>Head</label><input type="range" id="s-head" min="0.75" max="1.3" step="0.02"></div>
+  <div class="row"><label>Ears</label><input type="range" id="s-ears" min="0.6" max="1.5" step="0.02"></div>
+  <div class="row"><label>Tail</label><input type="range" id="s-tail" min="0.5" max="1.5" step="0.02"></div>
+  <div class="row"><label>Fluff</label><input type="range" id="s-fluff" min="0.8" max="2.8" step="0.05"></div>
+
+  <h2>Live Style JSON (No Recompile)</h2>
+  <textarea id="json" spellcheck="false"></textarea>
+  <div class="row">
+    <button id="apply-json" style="flex:1">Apply JSON</button>
+    <button id="copy-json" style="flex:1">Copy JSON</button>
+  </div>
+</aside>
+
+<script>
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true });
+const statusEl = document.getElementById('status');
+const errEl = document.getElementById('shader-err');
+const jsonEl = document.getElementById('json');
+const API = location.protocol === 'file:' ? 'http://127.0.0.1:8765' : '';
+
+let prog = null, locs = {}, vao, vbo, primsTex;
+let shaderMtime = 0;
+let style = null;
+let yaw = -1.9, dragging = false, lastX = 0;
+let t0 = performance.now();
+
+function initGl() {
+  vao = gl.createVertexArray();
+  vbo = gl.createBuffer();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8);
+  gl.bindVertexArray(null);
+
+  primsTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, primsTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 5, 96, 0, gl.RGBA, gl.FLOAT, null);
+}
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s);
+    gl.deleteShader(s);
+    throw new Error(log);
+  }
+  return s;
+}
+
+async function loadShaders() {
+  try {
+    const res = await fetch(API + '/api/shaders');
+    const data = await res.json();
+    shaderMtime = data.mtime;
+    const header = '#version 300 es\nprecision highp float;\n';
+    const vs = compileShader(gl.VERTEX_SHADER, header + data.vert);
+    const fs = compileShader(gl.FRAGMENT_SHADER, header + data.frag);
+    const p = gl.createProgram();
+    gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+    gl.deleteShader(vs); gl.deleteShader(fs);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    if (prog) gl.deleteProgram(prog);
+    prog = p;
+    locs = {
+      mvp: gl.getUniformLocation(p, 'modelViewProjectionMatrix'),
+      u: gl.getUniformLocation(p, 'u'),
+      bounds: gl.getUniformLocation(p, 'uBounds'),
+      tex: gl.getUniformLocation(p, 'uPrimsTex'),
+      alpha: gl.getUniformLocation(p, 'uAlpha'),
+    };
+    errEl.style.display = 'none';
+    statusEl.textContent = 'Shader live';
+    statusEl.className = 'pill ok';
+  } catch (e) {
+    errEl.textContent = (e instanceof TypeError)
+      ? 'Preview server offline. Run: ./tools/preview.sh (then open http://127.0.0.1:8765)'
+      : String(e);
+    errEl.style.display = 'block';
+    statusEl.textContent = 'Offline / Error';
+    statusEl.className = 'pill err';
+  }
+}
+
+function syncControls() {
+  if (!style) return;
+  document.getElementById('animal').value = style.animal || 'cat';
+  document.getElementById('c-fur').value = '#' + (style.fur || '888888');
+  document.getElementById('c-fur2').value = '#' + (style.fur2 || '222222');
+  document.getElementById('c-inner').value = '#' + (style.inner || 'eeeeee');
+  document.getElementById('c-outline').value = '#' + (style.outline || 'fafaf7');
+  for (const k of ['chub', 'head', 'ears', 'tail', 'fluff']) {
+    document.getElementById('s-' + k).value = style[k] ?? 1.0;
+  }
+  jsonEl.value = JSON.stringify(style, null, 2);
+}
+
+function bindControls() {
+  document.getElementById('animal').onchange = e => { style.animal = e.target.value; syncControls(); };
+  for (const [id, key] of [['c-fur','fur'],['c-fur2','fur2'],['c-inner','inner'],['c-outline','outline']]) {
+    document.getElementById(id).oninput = e => { style[key] = e.target.value.slice(1).toUpperCase(); jsonEl.value = JSON.stringify(style, null, 2); };
+  }
+  for (const k of ['chub', 'head', 'ears', 'tail', 'fluff']) {
+    document.getElementById('s-' + k).oninput = e => { style[k] = parseFloat(e.target.value); jsonEl.value = JSON.stringify(style, null, 2); };
+  }
+  document.getElementById('apply-json').onclick = () => {
+    try { style = JSON.parse(jsonEl.value); syncControls(); } catch (e) { alert(e); }
+  };
+  document.getElementById('copy-json').onclick = () => navigator.clipboard.writeText(jsonEl.value);
+  document.getElementById('reload-shader').onclick = loadShaders;
+
+  canvas.onmousedown = e => { dragging = true; lastX = e.clientX; };
+  window.onmouseup = () => { dragging = false; };
+  window.onmousemove = e => {
+    if (!dragging) return;
+    yaw += (e.clientX - lastX) * 0.015;
+    lastX = e.clientX;
+  };
+}
+
+async function initPets() {
+  const res = await fetch(API + '/api/builtins');
+  const list = await res.json();
+  const wrap = document.getElementById('pets');
+  list.forEach((st, idx) => {
+    const btn = document.createElement('button');
+    btn.textContent = st.name;
+    btn.onclick = () => {
+      style = structuredClone(st);
+      [...wrap.children].forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      syncControls();
+    };
+    wrap.appendChild(btn);
+    if (st.id === 'manitas' || (!style && idx === 0)) {
+      style = structuredClone(st);
+      btn.classList.add('active');
+    }
+  });
+  syncControls();
+}
+
+let inflight = false;
+async function tick(now) {
+  requestAnimationFrame(tick);
+  if (!prog || !style || inflight) return;
+  inflight = true;
+  if (document.getElementById('autospin').checked && !dragging) yaw += 0.02;
+  const act = document.getElementById('act').value;
+  const t = (now - t0) / 1000.0;
+  const scale = 2.0;
+  try {
+    const res = await fetch(`${API}/api/frame?act=${act}&yaw=${yaw.toFixed(3)}&t=${t.toFixed(3)}&scale=${scale}`, {
+      method: 'POST',
+      body: JSON.stringify(style),
+    });
+    const buf = await res.arrayBuffer();
+    const uFloats = new Float32Array(buf, 0, 64);
+    const bounds = new Float32Array(buf, 256, 4);
+    const primCount = new DataView(buf).getUint32(272, true);
+    const primFloats = new Float32Array(buf, 276, primCount * 20);
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, primsTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 5, primCount, gl.RGBA, gl.FLOAT, primFloats);
+
+    const qw = 240 * scale, qh = 220 * scale;
+    const ox = (canvas.width - qw) * 0.5, oy = (canvas.height - qh) * 0.5;
+    const verts = new Float32Array([
+      ox,      oy,      0,  0,
+      ox + qw, oy,      qw, 0,
+      ox + qw, oy + qh, qw, qh,
+      ox,      oy,      0,  0,
+      ox + qw, oy + qh, qw, qh,
+      ox,      oy + qh, 0,  qh,
+    ]);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STREAM_DRAW);
+
+    const fw = canvas.width, fh = canvas.height;
+    const mvp = new Float32Array([
+      2 / fw, 0, 0, 0,
+      0, -2 / fh, 0, 0,
+      0, 0, -1, 0,
+      -1, 1, 0, 1,
+    ]);
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(locs.mvp, false, mvp);
+    gl.uniform4fv(locs.u, uFloats);
+    gl.uniform4fv(locs.bounds, bounds);
+    gl.uniform1i(locs.tex, 0);
+    gl.uniform1f(locs.alpha, 1.0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  } finally {
+    inflight = false;
+  }
+}
+
+setInterval(async () => {
+  try {
+    const r = await fetch(API + '/api/shader-mtime');
+    const d = await r.json();
+    if (d.mtime && d.mtime !== shaderMtime) loadShaders();
+  } catch {}
+}, 500);
+
+initGl();
+bindControls();
+Promise.all([loadShaders(), initPets()]).then(() => requestAnimationFrame(tick));
+</script>
+</body>
+</html>
