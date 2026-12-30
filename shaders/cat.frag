@@ -217,6 +217,10 @@ vec4 shade(vec2 at) {
         }
         if (animal == 1 && part == 7 && pat < 6) col = uInner.rgb;
         if (animal == 3 && part == 12) col = uFur2.rgb;
+        if (animal == 8 && pat < 6) {
+            if (part == 7) col = uInner.rgb;
+            if (part == 9) col = mix(uInner.rgb, uLine.rgb, smoothstep(0.86, 0.94, fract(T * 7.5)) * 0.45);
+        }
         if (animal == 6 && pat == 0) {
             if (part == 2 && hh > 0.0 && f > 0.0) {
                 float se = aa / uHeadC.w;
@@ -236,7 +240,8 @@ vec4 shade(vec2 at) {
         if (part == 8 && animal != 4 && !(animal == 6 && pat == 0)) {
             float d = (w.info.w > 0.0) ? dEar : dEar2;
             float low = (animal == 3) ? 1.0 : smoothstep(0.12, 0.5, T);
-            col = mix(col, uInner.rgb, cover(d + 2.9, aa * 2.0) * smoothstep(0.15, 0.4, vF.z) * low);
+            float inset = (animal == 8) ? 1.5 : 2.9;
+            col = mix(col, uInner.rgb, cover(d + inset, aa * 2.0) * smoothstep(0.15, 0.4, vF.z) * low);
         }
     } else if (part == 10) {
         col = uAcc.rgb * mix(0.86, 1.0, clamp(nrm.y + 0.7, 0.0, 1.0));
@@ -315,13 +320,13 @@ vec4 shade(vec2 at) {
     }
 
     // Nose
-    if ((uP2.z > 0.0 || animal == 1 || animal == 4 || animal == 6) && isHead && vF.z > -0.25) {
-        float reach = (animal == 1) ? 1.34 : ((animal == 4) ? 1.36 : ((animal == 6) ? 1.18 : ((animal == 3) ? 1.12 : 0.97)));
+    if ((uP2.z > 0.0 || animal == 1 || animal == 4 || animal == 6 || animal == 8) && isHead && vF.z > -0.25) {
+        float reach = (animal == 8) ? 1.40 : ((animal == 1) ? 1.34 : ((animal == 4) ? 1.36 : ((animal == 6) ? 1.18 : ((animal == 3) ? 1.12 : 0.97))));
         vec2 c = uHeadC.xy + (vF.xy * reach - vU.xy * (reach > 1.05 ? 0.24 : 0.26)) * uHeadC.w;
         vec2 g = (p - c) / uHeadC.w;
-        vec3 nc = (reach > 1.05) ? vec3(0.1, 0.07, 0.07) : vec3(0.93, 0.50, 0.55);
-        float w2 = (reach > 1.05 ? 0.15 : 0.085) * max(0.55, abs(vF.z));
-        float h2 = (reach > 1.05) ? 0.11 : 0.06;
+        vec3 nc = (animal == 8) ? uInner.rgb : ((reach > 1.05) ? vec3(0.1, 0.07, 0.07) : vec3(0.93, 0.50, 0.55));
+        float w2 = ((animal == 8) ? 0.21 : (reach > 1.05 ? 0.15 : 0.085)) * max(0.55, abs(vF.z));
+        float h2 = (animal == 8) ? 0.16 : ((reach > 1.05) ? 0.11 : 0.06);
         col = mix(col, nc, cover((length(g / vec2(w2, h2)) - 1.0) * h2, aa / uHeadC.w));
     }
 

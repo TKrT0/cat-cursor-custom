@@ -26,6 +26,7 @@ pub fn style_to_json(s: &Style) -> String {
         Animal::Picture => "picture",
         Animal::Raccoon => "raccoon",
         Animal::Rock => "rock",
+        Animal::Rat => "rat",
     };
     let accessory = match s.accessory {
         Accessory::None => "none",
@@ -296,6 +297,7 @@ pub fn style_from_json(json: &str) -> Option<Style> {
                     "picture" => Animal::Picture,
                     "raccoon" => Animal::Raccoon,
                     "rock" => Animal::Rock,
+                    "rat" => Animal::Rat,
                     _ => Animal::Cat,
                 };
             }

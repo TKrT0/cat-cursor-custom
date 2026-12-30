@@ -41,7 +41,27 @@ Este documento resume la arquitectura de rendimiento de **Cat Cursor** en **Linu
 - **Caché de texturas 2D:** los efectos 2D (globos de texto, juguetes, ovillo, stickers) solo se vuelven a rasterizar cuando cambian de estado, giro, tema o DPI.
 - **Auto-supresión limpia:** si la pantalla está bloqueada, el selector de color está activo, la app oculta el cursor o la ventana activa está en pantalla completa (`isFullScreen()`), KWin omite el render por completo y devuelve el cursor nativo.
 
-### D. Windows 10 / 11 (`platform/windows/backend.rs` + `stage_gl.rs`)
+### D. Linux — Hyprland & wlroots (`platform/linux/layer/` + `hyprland_ipc.rs`)
+- **Render directo GPU (`wl_egl_window` + GLES 3.0):** sin FBO ni *readback* CPU; limpia el *backbuffer* con `glClear` rápido de hardware y restringe el sombreado con `gl.scissor` al rectángulo sucio.
+- **0 MB VRAM en reposo/OFF/fullscreen:** `detach_and_release_egl()` desmapea la superficie (`attach(None)`) y destruye el contexto de ventana EGL en monitores inactivos, en pausa o en pantalla completa.
+- **Eventos push en `.socket2.sock`:** los cambios de workspace, monitores y fullscreen bloquean en kernel (**0% CPU en reposo**).
+- **Cómo medir RAM, CPU e hilos en Hyprland:**
+  ```bash
+  # CPU%, RAM física (RSS en KB) e hilos activos
+  ps -eo pid,pcpu,pmem,rss,nlwp,comm -C cat-cursor
+
+  # Desglose de hilos (overlay, hypr-ipc-events, evdev, tray)
+  ps -L -o pid,tid,pcpu,comm -C cat-cursor
+
+  # Memoria detallada (PSS/RSS)
+  grep -E 'VmRSS|VmSwap|Threads' /proc/$(pidof cat-cursor)/status
+  ```
+- **Oportunidades de optimización identificadas (wlroots):**
+  1. **Multiplexar `evdev` en 1 solo hilo (`poll()`):** hoy `evdev_input.rs` abre un hilo por cada `/dev/input/event*` legible (hasta 15–25 hilos en laptops); filtrar solo dispositivos mouse/teclado o usar `poll()` reduce a **1 hilo**.
+  2. **Superficie `layer-shell` dinámica acotada (`set_margin` + `set_size`):** pasar de una superficie EGL a pantalla completa (~16–64 MB según resolución/escala) a un recuadro dinámico (`~220×220` en reposo hasta `1024×1024` con estelas) reduciría la VRAM del overlay a **~1–2 MB**.
+  3. **Reutilizar buffer de stack en `poll_cursor()` y `tex_sub_image_2d` en `layer/gl.rs`:** evita asignaciones de `String` y reasignaciones de textura 2D FX en cada frame.
+
+### E. Windows 10 / 11 (`platform/windows/backend.rs` + `stage_gl.rs`)
 - **Ventana *layered* con rectángulo dinámico (`~190×180` hasta `1280×1280`):** en reposo o sin partículas solo renderiza (`gl.scissor`), lee (`glReadPixels`) y transfiere vía `UpdateLayeredWindow` el cuadro mínimo alrededor del compañero (`~136 KB`). Cuando un superhéroe corre y genera estelas largas, expande el sub-rectángulo automáticamente hasta `1280×1280` sin recortar partículas y sin reasignar el FBO/DIB.
 - **Hilo de hooks dedicado (`cat-win-hooks`) sin bloqueos:** `WH_MOUSE_LL`, `WH_KEYBOARD_LL` y `SetWinEventHook` viven en su propio bucle `GetMessageW` puro (cero `sleep`, cero OpenGL) y se **desenganchan completamente (`UnhookWindowsHookEx`)** cuando el compañero está en OFF o suprimido por un juego en pantalla completa — eliminando cualquier latencia o *jitter* de ratón en juegos de Steam.
 - **Cadencia exacta de 60.0 FPS + FPS adaptativo:** `timeBeginPeriod(1)` + *deadline pacing* eliminan el tick por defecto de `15.625 ms` de Windows, manteniendo **60.0 FPS** suaves en actividad, **30 FPS** en calma y **15 FPS** dormido.

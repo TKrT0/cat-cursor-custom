@@ -9,6 +9,7 @@ pub enum Animal {
     Picture = 5,
     Raccoon = 6,
     Rock = 7,
+    Rat = 8,
 }
 
 impl Animal {
@@ -26,6 +27,7 @@ impl Animal {
             Animal::Picture => "voice-picture",
             Animal::Raccoon => "voice-fox",
             Animal::Rock => "",
+            Animal::Rat => "voice-bunny",
         }
     }
 }
@@ -319,6 +321,29 @@ impl Style {
                 ..Default::default()
             },
             Style {
+                id: "mise".into(),
+                name: "Mise".into(),
+                animal: Animal::Rat,
+                pattern: Pattern::Solid,
+                fur: "9A8D82".into(),
+                fur2: "7A6E64".into(),
+                eye: "FFFFFF".into(),
+                pupil: "111111".into(),
+                pupil_size: 0.78,
+                eye_size: 1.62,
+                outline: "F4F2EE".into(),
+                inner: "F2B5B8".into(),
+                nose: true,
+                accent: "E89CA2".into(),
+                chub: 1.18,
+                head: 1.16,
+                ears: 1.02,
+                tail: 1.25,
+                fluff: 0.85,
+                word: "SQUEAK!".into(),
+                ..Default::default()
+            },
+            Style {
                 id: "santa".into(),
                 name: "Santa Paws".into(),
                 fur: "050505".into(),
@@ -523,6 +548,7 @@ impl Style {
             Animal::Picture => "HEY!",
             Animal::Raccoon => "CHIRR!",
             Animal::Rock => "...",
+            Animal::Rat => "SQUEAK!",
         };
         let h = rng.f32();
         let dark = rng.bool();

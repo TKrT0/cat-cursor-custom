@@ -116,6 +116,8 @@ pub fn build_rig(
         V3::new(a.x, a.y * cx - a.z * sx, a.y * sx + a.z * cx)
     };
 
+    let rig_scale = if s.animal == Animal::Rat { 0.48 } else { 1.0 };
+
     let world = |p: V3| -> V3 {
         let mut q = p;
         q.z -= pivot;
@@ -124,6 +126,7 @@ pub fn build_rig(
         q.x *= 1.0 - pose.squash * 0.5;
         q.y *= 1.0 - pose.squash * 0.5;
         q.z = q.z * (1.0 + pose.squash) + pose.lift;
+        q = q * rig_scale;
         V3::new(q.x * ch - q.y * sh, q.x * sh + q.y * ch, q.z)
     };
 
@@ -174,10 +177,10 @@ pub fn build_rig(
         let gb = ground(wb);
         let u = view_dir(up);
         out.prims.push(Prim {
-            a: [pa.x, pa.y, pa.z, ra],
-            b: [pb.x, pb.y, pb.z, rb],
+            a: [pa.x, pa.y, pa.z, ra * rig_scale],
+            b: [pb.x, pb.y, pb.z, rb * rig_scale],
             sh: [ga.x, ga.y, gb.x, gb.y],
-            up: [u.x, u.y, u.z, k],
+            up: [u.x, u.y, u.z, k * rig_scale],
             info: [part.as_f32(), t0, t1, side],
         });
     };
@@ -201,7 +204,7 @@ pub fn build_rig(
         (f_d, l0 * cr2 + u0 * sr, u0 * cr2 - l0 * sr, pose.head)
     };
     let head_pt = |f: f32, l: f32, u: f32| -> V3 { head_origin + (f_dir * f + l_dir * l + u_dir * u) * hs };
-    let head_r = 19.0 * hs * if s.animal == Animal::Rock { s.chub } else { 1.0 };
+    let head_r = 19.0 * hs * rig_scale * if s.animal == Animal::Rock { s.chub } else { 1.0 };
 
     if s.animal == Animal::Rock {
         // Pet rock: sits stoically on the ground as a chunky boulder with a face
@@ -215,6 +218,7 @@ pub fn build_rig(
     let dorsal = (V3::new(-axis.z, 0.0, axis.x) + V3::new(0.0, 0.0, 0.001)).normalize();
     let (hip_mul, chest_mul) = match s.animal {
         Animal::Raccoon => (1.18, 1.08),
+        Animal::Rat => (1.16, 0.86),
         _ => (1.0, 1.0),
     };
     let hr = pose.hip_r * s.chub * hip_mul;
@@ -239,15 +243,17 @@ pub fn build_rig(
         }
     }
 
-    if matches!(s.animal, Animal::Fox | Animal::Dog | Animal::Raccoon) {
+    if matches!(s.animal, Animal::Fox | Animal::Dog | Animal::Raccoon | Animal::Rat) {
         let tip_len = match s.animal {
             Animal::Fox => 23.0,
             Animal::Raccoon => 16.0,
+            Animal::Rat => 25.5,
             _ => 19.0,
         };
         let tip_r = match s.animal {
             Animal::Fox => 3.2,
             Animal::Raccoon => 4.2,
+            Animal::Rat => 3.6,
             _ => 7.0,
         };
         add(head_pt(8.0, 0.0, -6.0), 10.0 * hs, head_pt(tip_len, 0.0, -7.0), tip_r * hs, Part::Muzzle, 5.0, u_dir, 0.0, 1.0, 0.0);
@@ -299,6 +305,20 @@ pub fn build_rig(
                 add(head_pt(-1.5, side * 10.5, 8.5), 8.2, mid, 6.8, Part::Ear, 4.0, f_dir, 0.0, 0.5, side);
                 add(mid, 6.8, tip, 4.8 + pose.tuck * 1.5, Part::Ear, 3.0, f_dir, 0.5, 1.0, side);
             }
+            Animal::Rat => {
+                add(
+                    head_pt(-2.0, side * 9.5, 12.0),
+                    6.5 * e,
+                    head_pt(-3.5 - 4.0 * back, side * 12.0, 18.0 + 3.0 * e),
+                    6.8 * e,
+                    Part::Ear,
+                    2.5,
+                    f_dir,
+                    0.0,
+                    1.0,
+                    side,
+                );
+            }
             _ => {
                 let tall = (24.0 - 6.0 * back) * e * (1.0 - pose.tuck * 0.55);
                 let mid = head_pt(-2.5 - 4.0 * back, side * (11.0 + 2.0 * back), 9.0 + tall * 0.5);
@@ -312,6 +332,7 @@ pub fn build_rig(
     // Legs
     let (leg_scale, paw_r, foot_len) = match s.animal {
         Animal::Raccoon => (0.90, 4.8, 2.4),
+        Animal::Rat => (0.76, 4.4, 3.6),
         _ => (1.0, 6.0, 3.2),
     };
     let mut leg = |root: V3, paw: V3, front: bool| {
@@ -343,6 +364,7 @@ pub fn build_rig(
         let n = 18usize;
         let base_len = match s.animal {
             Animal::Raccoon => 44.0,
+            Animal::Rat => 86.0,
             _ => 60.0,
         };
         let seg = base_len * s.tail * (1.0 - pose.tuck * 0.55) / (n as f32);
@@ -352,6 +374,7 @@ pub fn build_rig(
                     let plush = 6.2 + (s.fluff - 1.0).max(0.0) * 2.4 * (PI * (0.15 + t * 0.78).min(1.0)).sin();
                     plush * (1.0 - 0.12 * t)
                 }
+                Animal::Rat => (6.4 * (1.0 - 0.70 * t)).max(1.9),
                 _ => {
                     let thin = 5.2 - 2.2 * t;
                     thin + (s.fluff - 1.0) * 4.2 * (PI * (0.12 + t * 0.86).min(1.0)).sin()
@@ -506,9 +529,10 @@ pub fn build_rig(
     } else {
         [fur_c[0] * 0.72, fur_c[1] * 0.72, fur_c[2] * 0.72, 1.0]
     };
+    let ow = 3.4 * s.outline_width * rig_scale.sqrt();
     out.u.p1 = [
         (s.pattern as u32) as f32,
-        3.4 * s.outline_width,
+        ow,
         eyes.as_f32(),
         pose.eye_open,
     ];

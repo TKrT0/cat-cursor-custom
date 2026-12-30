@@ -169,6 +169,8 @@ fn render_avatar_rgba(style: &Style, size: usize, sleepy: bool, badge: Option<[u
             Animal::Raccoon => sd_ellipse(x, y, 0.26, 0.29, 0.11, 0.13)
                 .min(sd_ellipse(x, y, 0.74, 0.29, 0.11, 0.13)),
             Animal::Rock => 1.0,
+            Animal::Rat => sd_ellipse(x, y, 0.27, 0.26, 0.11, 0.12)
+                .min(sd_ellipse(x, y, 0.73, 0.26, 0.11, 0.12)),
             _ => sd_triangle(x, y, (0.20, 0.48), (0.16, 0.13), (0.42, 0.32))
                 .min(sd_triangle(x, y, (0.80, 0.48), (0.84, 0.13), (0.58, 0.32))),
         }
@@ -194,6 +196,8 @@ fn render_avatar_rgba(style: &Style, size: usize, sleepy: bool, badge: Option<[u
                     .min(sd_ellipse(x, y, 0.75, 0.28, 0.065, 0.065)),
                 Animal::Raccoon => sd_ellipse(x, y, 0.26, 0.29, 0.062, 0.075)
                     .min(sd_ellipse(x, y, 0.74, 0.29, 0.062, 0.075)),
+                Animal::Rat => sd_ellipse(x, y, 0.27, 0.26, 0.062, 0.07)
+                    .min(sd_ellipse(x, y, 0.73, 0.26, 0.062, 0.07)),
                 _ => sd_triangle(x, y, (0.23, 0.41), (0.20, 0.21), (0.36, 0.34))
                     .min(sd_triangle(x, y, (0.77, 0.41), (0.80, 0.21), (0.64, 0.34))),
             }
@@ -259,7 +263,7 @@ fn render_avatar_rgba(style: &Style, size: usize, sleepy: bool, badge: Option<[u
                 .min(sd_round_rect(x, y, ex_r, ey + 0.01, 0.065, 0.02, 0.018))
         });
     } else {
-        let er = 0.088;
+        let er = if animal == Animal::Rat { 0.115 } else { 0.088 };
         let pr = er * style.pupil_size.clamp(0.45, 0.88);
         cv.fill_sdf([eye[0], eye[1], eye[2], 255], |x, y| {
             sd_ellipse(x, y, ex_l, ey, er, er * 1.08)
