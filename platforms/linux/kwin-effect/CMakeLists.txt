@@ -23,7 +23,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Widgets)
 find_package(KF6 REQUIRED COMPONENTS Config CoreAddons WindowSystem)
 find_package(KWin REQUIRED)
 
-set(RUST_CORE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../target/release/libcatcursor_core.a")
+set(RUST_CORE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../../../target/release/libcatcursor_core.a")
 if(NOT EXISTS "${RUST_CORE_LIB}")
     message(FATAL_ERROR "Rust core library not found at ${RUST_CORE_LIB}. Run 'cargo build --release' first.")
 endif()
@@ -33,11 +33,14 @@ kcoreaddons_add_plugin(catcursor_effect
     SOURCES
         src/main.cpp
         src/catcursoreffect.cpp
-        ../shared/cat2d.cpp
+        src/cat2d.cpp
         src/shaders.qrc
 )
 
-target_include_directories(catcursor_effect PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../shared")
+target_include_directories(catcursor_effect PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../crates/catcursor-core/include"
+)
 target_link_options(catcursor_effect PRIVATE -Wl,--gc-sections -Wl,--strip-debug)
 
 target_link_libraries(catcursor_effect

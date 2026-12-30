@@ -1227,18 +1227,18 @@ impl OverlayGl {
 
             let program = compile_gl_program(
                 &gl,
-                include_str!("../../../shaders/cat.vert"),
-                include_str!("../../../shaders/cat.frag"),
+                include_str!("../../../../../shaders/cat.vert"),
+                include_str!("../../../../../shaders/cat.frag"),
             )?;
             let spark_program = compile_gl_program(
                 &gl,
-                include_str!("../../../shaders/spark.vert"),
-                include_str!("../../../shaders/spark.frag"),
+                include_str!("../../../../../shaders/spark.vert"),
+                include_str!("../../../../../shaders/spark.frag"),
             )?;
             let dot_program = compile_gl_program(
                 &gl,
-                include_str!("../../../shaders/cat.vert"),
-                include_str!("../../../shaders/dot.frag"),
+                include_str!("../../../../../shaders/cat.vert"),
+                include_str!("../../../../../shaders/dot.frag"),
             )?;
 
             let u_mvp = gl.get_uniform_location(program, "modelViewProjectionMatrix");

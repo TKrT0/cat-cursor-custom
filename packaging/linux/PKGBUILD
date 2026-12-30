@@ -10,22 +10,22 @@ depends=('kwin' 'libpulse' 'libepoxy' 'vulkan-icd-loader' 'wayland')
 makedepends=('rust' 'cargo' 'cmake' 'extra-cmake-modules' 'pkgconf' 'librsvg')
 
 build() {
-    cd "$startdir/.."
+    cd "$startdir/../.."
     cargo build --release --workspace
-    cmake -B build-kwin -S kwin-effect -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake -B build-kwin -S platforms/linux/kwin-effect -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
     cmake --build build-kwin -j"$(nproc)"
 }
 
 check() {
-    cd "$startdir/.."
+    cd "$startdir/../.."
     cargo test --release -p catcursor-core
 }
 
 package() {
-    cd "$startdir/.."
+    cd "$startdir/../.."
     DESTDIR="$pkgdir" cmake --install build-kwin
     install -Dm755 target/release/cat-cursor "$pkgdir/usr/bin/cat-cursor"
-    install -Dm644 packaging/cat-cursor.desktop "$pkgdir/usr/share/applications/cat-cursor.desktop"
-    install -Dm644 packaging/cat-cursor.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/cat-cursor.svg"
+    install -Dm644 packaging/linux/cat-cursor.desktop "$pkgdir/usr/share/applications/cat-cursor.desktop"
+    install -Dm644 packaging/linux/cat-cursor.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/cat-cursor.svg"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

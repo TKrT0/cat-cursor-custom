@@ -84,7 +84,7 @@ jobs:
             - Automatically imports custom styles and community language packs from `brocketdesign/cat-cursor` if installed.
 
             ### Linux (KDE Plasma 6 / Wayland)
-            Build and install natively from source or via `packaging/PKGBUILD`:
+            Build and install natively from source or via `packaging/linux/PKGBUILD`:
             ```bash
             ./build.sh --install
             ```

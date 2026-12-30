@@ -35,13 +35,13 @@ Este documento resume la arquitectura de rendimiento de **Cat Cursor** en **Linu
   - En Linux (`sound.rs`), el stream de PulseAudio/PipeWire se abre solo cuando suena un efecto y se cierra automáticamente tras **1.5 s** de silencio.
   - En Windows (`sound.rs`), el mezclador polifónico (hasta 8 voces) usa `waveOut` nativo de WinMM con un *ring-buffer* de 4 bloques y queda dormido en `Condvar::wait` (0% CPU) cuando no hay sonido.
 
-### C. Linux — KDE Plasma 6 / Wayland (`kwin-effect`)
+### C. Linux — KDE Plasma 6 / Wayland (`platforms/linux/kwin-effect`)
 - **Integración directa en el compositor:** no crea ventanas overlay ni hace *readback* CPU↔GPU; dibuja el shader SDF y las partículas directamente sobre el framebuffer de KWin.
 - **Dirty rects mínimos:** `scheduleRepaint()` solo marca como sucia la unión exacta del personaje, las partículas activas y el ovillo, reduciendo drásticamente el trabajo del compositor en monitores 1440p/4K/144Hz.
 - **Caché de texturas 2D:** los efectos 2D (globos de texto, juguetes, ovillo, stickers) solo se vuelven a rasterizar cuando cambian de estado, giro, tema o DPI.
 - **Auto-supresión limpia:** si la pantalla está bloqueada, el selector de color está activo, la app oculta el cursor o la ventana activa está en pantalla completa (`isFullScreen()`), KWin omite el render por completo y devuelve el cursor nativo.
 
-### D. Windows 10 / 11 (`win_backend.rs` + `stage_gl.rs`)
+### D. Windows 10 / 11 (`platform/windows/backend.rs` + `stage_gl.rs`)
 - **Ventana *layered* con rectángulo dinámico (`~190×180` hasta `1280×1280`):** en reposo o sin partículas solo renderiza (`gl.scissor`), lee (`glReadPixels`) y transfiere vía `UpdateLayeredWindow` el cuadro mínimo alrededor del compañero (`~136 KB`). Cuando un superhéroe corre y genera estelas largas, expande el sub-rectángulo automáticamente hasta `1280×1280` sin recortar partículas y sin reasignar el FBO/DIB.
 - **Hilo de hooks dedicado (`cat-win-hooks`) sin bloqueos:** `WH_MOUSE_LL`, `WH_KEYBOARD_LL` y `SetWinEventHook` viven en su propio bucle `GetMessageW` puro (cero `sleep`, cero OpenGL) y se **desenganchan completamente (`UnhookWindowsHookEx`)** cuando el compañero está en OFF o suprimido por un juego en pantalla completa — eliminando cualquier latencia o *jitter* de ratón en juegos de Steam.
 - **Cadencia exacta de 60.0 FPS + FPS adaptativo:** `timeBeginPeriod(1)` + *deadline pacing* eliminan el tick por defecto de `15.625 ms` de Windows, manteniendo **60.0 FPS** suaves en actividad, **30 FPS** en calma y **15 FPS** dormido.
@@ -62,7 +62,7 @@ Este documento resume la arquitectura de rendimiento de **Cat Cursor** en **Linu
 cargo test --release -p catcursor-core -- --nocapture
 
 # 2. Estado y contadores en vivo del efecto KWin
-./catcursor-ctl.sh debug
+./scripts/linux/catcursor-ctl.sh debug
 
 # 3. Memoria y CPU del demonio en segundo plano (--background)
 ps -o pid,pcpu,pmem,rss,comm -C cat-cursor
@@ -82,4 +82,4 @@ ps -o pid,pcpu,pmem,rss,comm -C cat-cursor
 ## 4. Próximas optimizaciones opcionales (Futuro)
 
 1. **DirectComposition + swapchain GPU sin `glReadPixels` en Windows:** reemplazar `glReadPixels` + `UpdateLayeredWindow` por una superficie directa de DirectComposition (`IDCompositionDevice` + `DXGI_ALPHA_MODE_PREMULTIPLIED`) para eliminar la transferencia GPU→CPU del overlay `512×512`.
-2. **Render 2D de globos de texto, juguetes y ovillo en el overlay de Windows:** añadir un pase ligero equivalente a `shared/cat2d` para mostrar también el ovillo y los globos de voz (`¡MIAU!`) en el escritorio de Windows con caché por suciedad.
+2. **Render 2D de globos de texto, juguetes y ovillo en el overlay de Windows:** añadir un pase ligero equivalente a `platforms/linux/kwin-effect/src/cat2d.cpp` para mostrar también el ovillo y los globos de voz (`¡MIAU!`) en el escritorio de Windows con caché por suciedad.

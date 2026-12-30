@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="packaging/cat-cursor.svg" width="96" height="96" alt="Cat Cursor icon" />
+<img src="packaging/linux/cat-cursor.svg" width="96" height="96" alt="Cat Cursor icon" />
 
 # Cat Cursor
 
@@ -137,15 +137,15 @@ cd cat-cursor-custom
 
 #### Arch Linux Package (`PKGBUILD`)
 ```bash
-cd packaging
+cd packaging/linux
 makepkg -si
 ```
 
 #### Launch & Uninstall
 ```bash
-cat-cursor              # Open Atelier Studio + activate companion
-cat-cursor --background # Start silently in the system tray
-./uninstall.sh          # Remove system-wide installation
+cat-cursor                    # Open Atelier Studio + activate companion
+cat-cursor --background       # Start silently in the system tray
+./scripts/linux/uninstall.sh  # Remove system-wide installation
 ```
 
 > **Note:** The KWin effect is **not** forced on login unless you enable **Open at login** in Studio. Quitting from the system tray cleanly unloads the effect and restores your native cursor.
@@ -173,33 +173,38 @@ Outputs `CatCursor-Portable-win-x64.zip` and `CatCursor-Setup-x64-*.exe` into `d
 | **Left-click + drag yarn ball** | Grab & fling the desktop yarn ball across monitors |
 | **Right-click yarn ball** | Put away the desktop yarn ball |
 
-On KDE Plasma 6, you can also script the live KWin effect via `./catcursor-ctl.sh` or `qdbus6`:
+On KDE Plasma 6, you can also script the live KWin effect via `./scripts/linux/catcursor-ctl.sh` or `qdbus6`:
 
 ```bash
-./catcursor-ctl.sh toggle                 # Pause / resume companion
-./catcursor-ctl.sh style voltpaw          # Switch character
-./catcursor-ctl.sh pointer smart          # smart | off | on
-./catcursor-ctl.sh windows on             # Toggle window reactions
-./catcursor-ctl.sh yarn                   # Throw / put away desktop yarn ball
-./catcursor-ctl.sh meow 0.85              # Trigger speech bubble & voice
-./catcursor-ctl.sh debug                  # Inspect live KWin effect counters
+./scripts/linux/catcursor-ctl.sh toggle                 # Pause / resume companion
+./scripts/linux/catcursor-ctl.sh style voltpaw          # Switch character
+./scripts/linux/catcursor-ctl.sh pointer smart          # smart | off | on
+./scripts/linux/catcursor-ctl.sh windows on             # Toggle window reactions
+./scripts/linux/catcursor-ctl.sh yarn                   # Throw / put away desktop yarn ball
+./scripts/linux/catcursor-ctl.sh meow 0.85              # Trigger speech bubble & voice
+./scripts/linux/catcursor-ctl.sh debug                  # Inspect live KWin effect counters
 ```
 
 ---
 
 ## 🏗️ Architecture & Performance
 
-See [**docs/ARCHITECTURE.md**](docs/ARCHITECTURE.md) for the technical architecture & coordinate map, [**AGENTS.md**](AGENTS.md) for fast contributor/agent invariants, and [**PERFORMANCE.md**](PERFORMANCE.md) for CPU/GPU budgets (`< 50 µs` simulation), adaptive FPS (`60 / 30 / 15 Hz`), zero-latency gaming hooks, and profiling commands on both Linux and Windows.
+See [**docs/ARCHITECTURE.md**](docs/ARCHITECTURE.md) for the technical architecture & coordinate map, [**AGENTS.md**](AGENTS.md) for fast contributor/agent invariants, and [**docs/PERFORMANCE.md**](docs/PERFORMANCE.md) for CPU/GPU budgets (`< 50 µs` simulation), adaptive FPS (`60 / 30 / 15 Hz`), zero-latency gaming hooks, and profiling commands on both Linux and Windows.
 
 ```text
-├── crates/catcursor-core/   # Shared Rust FFI simulation core (physics, poses, rigs, powers, yarn)
-├── crates/catcursor-studio/ # Cross-platform GPUI Atelier Studio, system tray, audio & Win32 overlay
-├── kwin-effect/             # KDE Plasma 6 KWin C++ compositor effect (InputEventSpy, GLSL)
-├── shaders/                 # GLSL 330 core / 300 es SDF character, spark particle, dot & tex shaders
-├── shared/                  # Shared C ABI header and 2D vector FX renderer (toys, bubbles, yarn)
-├── assets/                  # Embedded JSON language packs (5 locales) and WAV sound effects
-├── docs/assets/             # Real Studio previews & documentation visuals
-└── packaging/               # Desktop entry, icons, Arch PKGBUILD, Windows Inno Setup & build scripts
+├── crates/
+│   ├── catcursor-core/               # Shared Rust FFI core + include/catcursor_core.h C ABI
+│   └── catcursor-studio/             # Cross-platform GPUI Studio + src/platform/{linux,windows,macos}/
+├── platforms/
+│   └── linux/kwin-effect/            # KDE Plasma 6 KWin C++ compositor effect (InputEventSpy, GLSL, Cat2D)
+├── shaders/                          # GLSL 330 core / 300 es SDF character, spark particle, dot & tex shaders
+├── assets/                           # Embedded JSON language packs (5 locales) and WAV sound effects
+├── packaging/
+│   ├── linux/                        # Arch PKGBUILD, desktop entry & SVG icon
+│   ├── windows/                      # Inno Setup installer, ICO icon & build-windows.ps1
+│   └── macos/                        # Reserved for macOS .app / .dmg packaging
+├── scripts/linux/                    # Linux build, uninstall & KWin D-Bus control scripts (root build.sh wraps it)
+└── docs/                             # ARCHITECTURE.md, PERFORMANCE.md & Studio screenshots
 ```
 
 ---

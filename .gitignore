@@ -1,11 +1,10 @@
 /target
 /dist
 /build-kwin
-/build-app
 *.swp
 *.swo
 *~
 .DS_Store
-packaging/*.pkg.tar.*
-packaging/pkg
-packaging/src
+packaging/linux/*.pkg.tar.*
+packaging/linux/pkg
+packaging/linux/src
