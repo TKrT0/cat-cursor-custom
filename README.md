@@ -152,6 +152,57 @@ cat-cursor --background       # Start silently in the system tray
 
 ---
 
+### 🐧 Linux — Hyprland & wlroots (`wlr-layer-shell`)
+
+Cat Cursor runs natively on Hyprland (and `wlr-layer-shell` compositors) without KDE/KWin or Qt dependencies:
+
+```bash
+# Build without KWin/CMake
+./build.sh --wlroots
+
+# Run Studio + overlay, or start silently in tray (Waybar/AGS/Quickshell)
+./target/release/cat-cursor
+./target/release/cat-cursor --background
+```
+
+#### Optional: Enable global clicks, scroll, drag & typing reactions
+Wayland isolates input from click-through overlays. To enable full paw/scroll/typing reactions via passive `evdev`, add your user to the `input` group (re-login required):
+```bash
+sudo usermod -aG input "$USER"
+```
+
+#### Hiding the native mouse cursor in Hyprland
+Because Wayland clients cannot hide the system cursor globally, configure Hyprland directly in `~/.config/hypr/hyprland.conf`:
+
+```ini
+# Option A: Hide the system cursor completely so only Cat Cursor is visible (Hyprland >= 0.42)
+cursor {
+    invisible = true
+}
+
+# Option B: Keep the cursor while moving, auto-hide after 1s of inactivity
+cursor {
+    inactive_timeout = 1
+    hide_on_key_press = true
+}
+```
+
+#### Recommended Hyprland keybinds
+```ini
+# Toggle Cat Cursor on/off
+bind = CTRL ALT SHIFT, C, exec, cat-cursor --toggle
+
+# Toggle Cat Cursor + Hyprland native cursor visibility together
+bind = CTRL ALT SHIFT, X, exec, cat-cursor --toggle && hyprctl keyword cursor:invisible "$(hyprctl getoption cursor:invisible -j | grep -q '"int": 1' && echo false || echo true)"
+
+# Throw / remove the yarn ball
+bind = CTRL ALT SHIFT, Y, exec, cat-cursor --yarn
+```
+
+> **Tip:** To restore your native cursor anytime from a terminal, run `hyprctl keyword cursor:invisible false`.
+
+---
+
 ### 🛠️ Building from Source on Windows 10 / 11
 Requires Rust (`msvc` toolchain), Windows 10/11 SDK (`fxc.exe` for GPUI DirectX shaders), and optionally Inno Setup 6 (`iscc`) for the installer:
 
