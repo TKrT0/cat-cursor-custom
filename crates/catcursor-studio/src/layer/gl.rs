@@ -375,12 +375,19 @@ impl LayerGl {
         let _ = self.egl_inst.swap_interval(self.display, 0);
 
         let curr_px = (
-            ((dl * scale as f32).floor() as i32).clamp(0, buf_w),
-            ((dt * scale as f32).floor() as i32).clamp(0, buf_h),
-            ((dr * scale as f32).ceil() as i32).clamp(0, buf_w),
-            ((db * scale as f32).ceil() as i32).clamp(0, buf_h),
+            ((dl * scale as f32).floor() as i32 - 2).clamp(0, buf_w),
+            ((dt * scale as f32).floor() as i32 - 2).clamp(0, buf_h),
+            ((dr * scale as f32).ceil() as i32 + 2).clamp(0, buf_w),
+            ((db * scale as f32).ceil() as i32 + 2).clamp(0, buf_h),
         );
-        let clear_px = if first_frame {
+        let draw_x = curr_px.0;
+        let draw_y_top = curr_px.1;
+        let draw_w = (curr_px.2 - curr_px.0).max(1);
+        let draw_h = (curr_px.3 - curr_px.1).max(1);
+        let draw_y_gl = (buf_h - (draw_y_top + draw_h)).max(0);
+
+        // Union with previous dirty rect for Wayland surface damage hint
+        let dmg_px = if first_frame {
             (0, 0, buf_w, buf_h)
         } else if let Some(prev) = out.prev_dirty {
             (
@@ -392,12 +399,6 @@ impl LayerGl {
         } else {
             curr_px
         };
-
-        let sx = clear_px.0;
-        let sy_top = clear_px.1;
-        let sw = (clear_px.2 - clear_px.0).max(1);
-        let sh = (clear_px.3 - clear_px.1).max(1);
-        let sy_gl = (buf_h - (sy_top + sh)).max(0);
 
         let fw = ow as f32;
         let fh = oh as f32;
@@ -427,10 +428,15 @@ impl LayerGl {
         unsafe {
             let gl = &self.gl;
             gl.viewport(0, 0, buf_w, buf_h);
-            gl.enable(glow::SCISSOR_TEST);
-            gl.scissor(sx, sy_gl, sw, sh);
+            // Full-buffer fast clear is required on Wayland double/triple-buffered EGL
+            // swapchains (EGL_BUFFER_DESTROYED); scissor-only clear leaves uninitialized
+            // or stale frames on rotated backbuffers.
+            gl.disable(glow::SCISSOR_TEST);
             gl.clear_color(0.0, 0.0, 0.0, 0.0);
             gl.clear(glow::COLOR_BUFFER_BIT);
+
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor(draw_x, draw_y_gl, draw_w, draw_h);
             gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             gl.bind_vertex_array(Some(self.vao));
@@ -655,7 +661,12 @@ impl LayerGl {
         }
 
         if let Some(ref wl_surf) = out.surface {
-            wl_surf.damage_buffer(sx, sy_top, sw, sh);
+            wl_surf.damage_buffer(
+                dmg_px.0,
+                dmg_px.1,
+                (dmg_px.2 - dmg_px.0).max(1),
+                (dmg_px.3 - dmg_px.1).max(1),
+            );
         }
         let _ = self.egl_inst.swap_buffers(self.display, egl_surf);
         out.mapped = true;
