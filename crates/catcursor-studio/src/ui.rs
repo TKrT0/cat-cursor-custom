@@ -433,6 +433,7 @@ struct StudioStrings {
     an_dog: String,
     an_raccoon: String,
     an_rock: String,
+    an_rat: String,
     an_picture: String,
     pat_solid: String,
     pat_tabby: String,
@@ -652,6 +653,7 @@ impl StudioStrings {
             an_dog: l.tr("animal.dog", "Dog"),
             an_raccoon: l.ui("Raccoon", "Mapache", "Raton laveur", "アライグマ", "浣熊"),
             an_rock: l.ui("Rock", "Roca", "Rocher", "いし", "石头"),
+            an_rat: l.ui("Rat", "Rata", "Rat", "ネズミ", "老鼠"),
             an_picture: l.tr("animal.picture", "Picture"),
             pat_solid: l.tr("pattern.solid", "Solid"),
             pat_tabby: l.tr("pattern.tabby", "Tabby"),
@@ -3400,6 +3402,7 @@ impl CatStudioView {
             (s.an_dog.clone(), Animal::Dog),
             (s.an_raccoon.clone(), Animal::Raccoon),
             (s.an_rock.clone(), Animal::Rock),
+            (s.an_rat.clone(), Animal::Rat),
             (s.an_picture.clone(), Animal::Picture),
         ];
 

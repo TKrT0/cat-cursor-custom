@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn builtins_rig_and_heroes_valid() {
         let builtins = Style::builtins();
-        assert_eq!(builtins.len(), 20);
+        assert_eq!(builtins.len(), 21);
         assert_eq!(
             builtins.iter().filter(|s| s.power != Power::None).count(),
             6

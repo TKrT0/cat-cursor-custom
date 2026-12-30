@@ -112,7 +112,7 @@ impl SoundEngine {
             11 => "fall",
             14 => match animal_id {
                 1 | 6 => "voice-fox",
-                2 => "voice-bunny",
+                2 | 8 => "voice-bunny",
                 3 => "voice-bear",
                 4 => "voice-dog",
                 5 => "voice-picture",
