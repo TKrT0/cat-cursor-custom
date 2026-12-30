@@ -57,8 +57,8 @@ jobs:
         run: |
           mkdir -p dist/cat-cursor-wlroots
           cp target/release/cat-cursor dist/cat-cursor-wlroots/cat-cursor
-          cp packaging/cat-cursor.desktop dist/cat-cursor-wlroots/
-          cp packaging/cat-cursor.svg dist/cat-cursor-wlroots/
+          cp packaging/linux/cat-cursor.desktop dist/cat-cursor-wlroots/
+          cp packaging/linux/cat-cursor.svg dist/cat-cursor-wlroots/
           cp LICENSE dist/cat-cursor-wlroots/
           tar -czf dist/CatCursor-wlroots-linux-x64.tar.gz -C dist cat-cursor-wlroots
       - name: Upload Linux wlroots Artifact
@@ -138,7 +138,7 @@ jobs:
             - Or build from source without KWin: `./build.sh --wlroots`
 
             ### Linux (KDE Plasma 6 / Wayland)
-            Build and install natively from source or via `packaging/PKGBUILD`:
+            Build and install natively from source or via `packaging/linux/PKGBUILD`:
             ```bash
             ./build.sh --install
             ```

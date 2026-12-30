@@ -3,24 +3,11 @@
 mod assets;
 mod avatar;
 mod config;
-#[cfg(target_os = "linux")]
-#[path = "kwin.rs"]
-mod kwin_dbus;
-#[cfg(all(target_os = "linux", feature = "layer-shell"))]
-mod evdev_input;
-#[cfg(all(target_os = "linux", feature = "layer-shell"))]
-mod hyprland_ipc;
-#[cfg(all(target_os = "linux", feature = "layer-shell"))]
-mod layer;
-#[cfg_attr(target_os = "windows", path = "win_backend.rs")]
-#[cfg_attr(target_os = "linux", path = "backend.rs")]
-mod kwin;
 mod lang;
+mod platform;
 mod sound;
 mod stage_gl;
 mod theme;
-#[cfg_attr(target_os = "windows", path = "win_tray.rs")]
-mod tray;
 mod ui;
 
 use assets::StudioAssets;
@@ -28,13 +15,15 @@ use catcursor_core::math::Rng;
 use catcursor_core::style::Style;
 use config::{load_custom_styles, load_settings};
 use gpui::*;
-use kwin::{handle_single_instance, KWinBridge, KWinEvent};
 use lang::Lang;
+use platform::{
+    handle_single_instance, PlatformBridge, PlatformEvent, TrayCommand, TrayController,
+    TraySnapshot,
+};
 use sound::SoundEngine;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
-use tray::{TrayCommand, TrayController, TraySnapshot};
 use ui::{spawn_window_signal_pump, CatStudioView, SharedAppState, WindowSignal};
 
 enum MainLoopEvent {
@@ -69,13 +58,13 @@ fn open_studio_window(shared: Arc<Mutex<SharedAppState>>, cx: &mut App) {
 
 fn main() {
     #[cfg(target_os = "windows")]
-    kwin::init_dpi_awareness();
+    platform::init_dpi_awareness();
 
     let args: Vec<String> = std::env::args().collect();
     let background_mode = args.iter().any(|a| a == "--background");
     let replace_existing = args.iter().any(|a| a == "--replace");
 
-    let (kwin_tx, kwin_rx) = mpsc::channel::<KWinEvent>();
+    let (kwin_tx, kwin_rx) = mpsc::channel::<PlatformEvent>();
     if handle_single_instance(background_mode, replace_existing, kwin_tx.clone()) {
         return;
     }
@@ -85,7 +74,7 @@ fn main() {
     let customs = load_custom_styles();
     let lang = Lang::new(&settings.language);
 
-    let kwin = KWinBridge::new(kwin_tx);
+    let kwin = PlatformBridge::new(kwin_tx);
 
     let kwin_for_vol = kwin.clone();
     let sound = SoundEngine::new(move |vol| {
@@ -104,17 +93,17 @@ fn main() {
         .spawn(move || {
             while let Ok(ev) = kwin_rx.recv() {
                 match ev {
-                    KWinEvent::SoundCue(act, animal) => sound_for_cues.play_cue(act, animal),
-                    KWinEvent::ActivateWindow => {
+                    PlatformEvent::SoundCue(act, animal) => sound_for_cues.play_cue(act, animal),
+                    PlatformEvent::ActivateWindow => {
                         let _ = cmd_tx_for_kwin.send(TrayCommand::OpenStudio);
                     }
-                    KWinEvent::QuitApp => {
+                    PlatformEvent::QuitApp => {
                         let _ = cmd_tx_for_kwin.send(TrayCommand::Quit);
                     }
-                    KWinEvent::ToggleGlobalShortcut => {
+                    PlatformEvent::ToggleGlobalShortcut => {
                         let _ = cmd_tx_for_kwin.send(TrayCommand::ToggleEnabled);
                     }
-                    KWinEvent::ToggleYarn => {
+                    PlatformEvent::ToggleYarn => {
                         let _ = cmd_tx_for_kwin.send(TrayCommand::ToggleYarn);
                     }
                 }
@@ -252,7 +241,7 @@ fn main() {
                 });
 
             #[cfg(target_os = "windows")]
-            kwin::drain_thread_quit_messages();
+            platform::drain_thread_quit_messages();
 
             if let Ok(mut g) = active_win_tx.lock() {
                 *g = None;

@@ -2,15 +2,14 @@ use crate::avatar::make_gpui_avatar;
 use crate::config::{
     is_autostart_enabled, save_custom_styles, save_settings, set_autostart_enabled, AppSettings,
 };
-use crate::kwin::KWinBridge;
 use crate::lang::Lang;
+use crate::platform::{PlatformBridge, TrayCommand, TrayController, TraySnapshot};
 use crate::sound::SoundEngine;
 use crate::stage_gl::StageRenderer;
 use crate::theme::{
     format_hex, hex_to_hsla_alpha, hex_to_rgba, hsv_to_rgb, hsv_to_rgba, normalize_hex_input,
     parse_rgb, rgb_to_hsv, Theme, CURATED_COLORS, CURATED_EMOJIS,
 };
-use crate::tray::{TrayCommand, TrayController, TraySnapshot};
 use catcursor_core::json::style_to_json;
 use catcursor_core::math::Rng;
 use catcursor_core::style::{Accessory, Animal, Pattern, Power, Style};
@@ -28,7 +27,7 @@ pub struct SharedAppState {
     pub builtins: Vec<Style>,
     pub customs: Vec<Style>,
     pub lang: Lang,
-    pub kwin: Arc<KWinBridge>,
+    pub kwin: Arc<PlatformBridge>,
     pub sound: Arc<SoundEngine>,
     pub tray: Option<TrayController>,
     pub rng: Rng,

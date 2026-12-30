@@ -1,0 +1,10 @@
+<RCC>
+    <qresource prefix="/catcursor/shaders">
+        <file alias="cat.vert">../../../../shaders/cat.vert</file>
+        <file alias="cat.frag">../../../../shaders/cat.frag</file>
+        <file alias="dot.frag">../../../../shaders/dot.frag</file>
+        <file alias="tex.frag">../../../../shaders/tex.frag</file>
+        <file alias="spark.vert">../../../../shaders/spark.vert</file>
+        <file alias="spark.frag">../../../../shaders/spark.frag</file>
+    </qresource>
+</RCC>
