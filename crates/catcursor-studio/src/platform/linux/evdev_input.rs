@@ -73,7 +73,7 @@ impl EvdevSpy {
                 let Some(name_str) = name.to_str() else {
                     continue;
                 };
-                if !name_str.starts_with("event") {
+                if !name_str.starts_with("event") || !is_pointer_or_keyboard(name_str) {
                     continue;
                 }
                 let Ok(file) = File::open(entry.path()) else {
@@ -114,6 +114,25 @@ impl Drop for EvdevSpy {
     fn drop(&mut self) {
         self.state.stop.store(true, Ordering::Relaxed);
     }
+}
+
+fn is_pointer_or_keyboard(event_name: &str) -> bool {
+    // Filter out lid switches, power buttons, audio jacks, accelerometers, etc.
+    // Keep devices exposing EV_REL (mice/wheels) or keyboard/mouse EV_KEY bitmasks.
+    let base = format!("/sys/class/input/{event_name}/device/capabilities");
+    let has_rel = fs::read_to_string(format!("{base}/rel"))
+        .map(|s| s.trim().chars().any(|c| c != '0' && !c.is_whitespace()))
+        .unwrap_or(false);
+    if has_rel {
+        return true;
+    }
+    let has_keys = fs::read_to_string(format!("{base}/key"))
+        .map(|s| {
+            // Real keyboards/mice have multi-word key bitmasks (more than 1 hex word)
+            s.split_whitespace().count() > 1
+        })
+        .unwrap_or(false);
+    has_keys
 }
 
 fn is_modifier_key(code: u16) -> bool {

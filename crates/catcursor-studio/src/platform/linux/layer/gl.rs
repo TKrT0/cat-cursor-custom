@@ -10,6 +10,7 @@ use catcursor_core::powers::Spark;
 use catcursor_core::rig::Prim;
 use glow::HasContext;
 use khronos_egl as egl;
+use std::cell::Cell;
 use wayland_client::{Connection, Proxy};
 use wayland_egl::WlEglSurface;
 
@@ -30,6 +31,7 @@ pub(super) struct LayerGl {
     prims_tex: glow::Texture,
     sparks_tex: glow::Texture,
     fx_tex: glow::Texture,
+    fx_tex_size: Cell<(i32, i32)>,
     u_mvp: Option<glow::UniformLocation>,
     u_uniforms: Option<glow::UniformLocation>,
     u_bounds: Option<glow::UniformLocation>,
@@ -225,6 +227,7 @@ impl LayerGl {
                 prims_tex,
                 sparks_tex,
                 fx_tex,
+                fx_tex_size: Cell::new((0, 0)),
                 u_mvp,
                 u_uniforms,
                 u_bounds,
@@ -261,17 +264,32 @@ impl LayerGl {
             let gl = &self.gl;
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.fx_tex));
-            gl.tex_image_2d(
-                glow::TEXTURE_2D,
-                0,
-                glow::RGBA8 as i32,
-                tex_w,
-                tex_h,
-                0,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(rgba)),
-            );
+            if self.fx_tex_size.get() == (tex_w, tex_h) {
+                gl.tex_sub_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    0,
+                    0,
+                    tex_w,
+                    tex_h,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(rgba)),
+                );
+            } else {
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::RGBA8 as i32,
+                    tex_w,
+                    tex_h,
+                    0,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(rgba)),
+                );
+                self.fx_tex_size.set((tex_w, tex_h));
+            }
 
             let r = left + w;
             let b = top + h;

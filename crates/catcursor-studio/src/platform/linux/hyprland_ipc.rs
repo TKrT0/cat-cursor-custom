@@ -91,8 +91,15 @@ impl HyprlandProvider {
 
 impl CursorProvider for HyprlandProvider {
     fn poll_cursor(&self) -> Option<(f64, f64)> {
-        let resp = hypr_request(&self.cmd_sock, "cursorpos")?;
-        parse_cursorpos(&resp)
+        let mut stream = UnixStream::connect(&self.cmd_sock).ok()?;
+        let timeout = Some(Duration::from_millis(50));
+        let _ = stream.set_read_timeout(timeout);
+        let _ = stream.set_write_timeout(timeout);
+        stream.write_all(b"cursorpos").ok()?;
+        let mut buf = [0u8; 64];
+        let n = stream.read(&mut buf).ok()?;
+        let s = std::str::from_utf8(&buf[..n]).ok()?;
+        parse_cursorpos(s)
     }
 
     fn monitor_geometry(&self, name: &str) -> Option<MonitorGeom> {
@@ -182,19 +189,28 @@ fn parse_cursorpos(s: &str) -> Option<(f64, f64)> {
     }
 }
 
-fn parse_monitors_and_workspaces(
+fn parse_monitors_and_fullscreen(
     monitors_json: &str,
-    workspaces_json: &str,
+    clients_json: &str,
 ) -> HashMap<String, MonitorState> {
-    let mut ws_fullscreen: HashMap<i64, bool> = HashMap::new();
-    if let Ok(serde_json::Value::Array(workspaces)) = serde_json::from_str(workspaces_json) {
-        for ws in workspaces {
-            if let Some(id) = ws.get("id").and_then(|v| v.as_i64()) {
-                let fs = ws
-                    .get("hasfullscreen")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-                ws_fullscreen.insert(id, fs);
+    // Only true fullscreen (fullscreen == 2 in Hyprland) suppresses the companion;
+    // maximized windows (fullscreen == 1) keep the companion visible.
+    let mut ws_true_fullscreen: HashMap<i64, bool> = HashMap::new();
+    if let Ok(serde_json::Value::Array(clients)) = serde_json::from_str(clients_json) {
+        for c in clients {
+            let fs_mode = c.get("fullscreen").and_then(|v| v.as_i64()).unwrap_or(0);
+            let fs_client = c
+                .get("fullscreenClient")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            if fs_mode == 2 || fs_client == 2 {
+                if let Some(ws_id) = c
+                    .get("workspace")
+                    .and_then(|w| w.get("id"))
+                    .and_then(|v| v.as_i64())
+                {
+                    ws_true_fullscreen.insert(ws_id, true);
+                }
             }
         }
     }
@@ -228,7 +244,10 @@ fn parse_monitors_and_workspaces(
                 .and_then(|ws| ws.get("id"))
                 .and_then(|v| v.as_i64())
                 .unwrap_or(-1);
-            let fullscreen = ws_fullscreen.get(&active_ws_id).copied().unwrap_or(false);
+            let fullscreen = ws_true_fullscreen
+                .get(&active_ws_id)
+                .copied()
+                .unwrap_or(false);
 
             result.insert(
                 name.to_string(),
@@ -249,8 +268,8 @@ fn refresh_monitors_from_sock(
     let Some(m_json) = hypr_request(cmd_sock, "j/monitors") else {
         return;
     };
-    let ws_json = hypr_request(cmd_sock, "j/workspaces").unwrap_or_else(|| "[]".into());
-    let parsed = parse_monitors_and_workspaces(&m_json, &ws_json);
+    let c_json = hypr_request(cmd_sock, "j/clients").unwrap_or_else(|| "[]".into());
+    let parsed = parse_monitors_and_fullscreen(&m_json, &c_json);
     if !parsed.is_empty() {
         if let Ok(mut guard) = monitors.write() {
             *guard = parsed;
@@ -317,16 +336,17 @@ mod tests {
             {"name":"DP-1","x":0,"y":0,"width":2560,"height":1440,"scale":1.25,"transform":0,"activeWorkspace":{"id":1}},
             {"name":"HDMI-A-1","x":2048,"y":0,"width":1920,"height":1080,"scale":1.0,"transform":1,"activeWorkspace":{"id":2}}
         ]"#;
-        let workspaces = r#"[
-            {"id":1,"hasfullscreen":true},
-            {"id":2,"hasfullscreen":false}
+        let clients = r#"[
+            {"workspace":{"id":1},"fullscreen":2,"fullscreenClient":2},
+            {"workspace":{"id":2},"fullscreen":1,"fullscreenClient":1}
         ]"#;
-        let map = parse_monitors_and_workspaces(monitors, workspaces);
+        let map = parse_monitors_and_fullscreen(monitors, clients);
         let dp1 = map.get("DP-1").expect("DP-1 present");
         assert_eq!(dp1.geom.w, 2048);
         assert_eq!(dp1.geom.h, 1152);
         assert!(dp1.fullscreen);
 
+        // Maximized (fullscreen == 1) should NOT hide the companion
         let hdmi = map.get("HDMI-A-1").expect("HDMI-A-1 present");
         assert_eq!(hdmi.geom.w, 1080);
         assert_eq!(hdmi.geom.h, 1920);
