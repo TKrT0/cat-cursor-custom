@@ -2,28 +2,35 @@
 pkgname=cat-cursor-kde
 pkgver=1.0.0
 pkgrel=1
-pkgdesc="Animated animal & superhero cursor companion for KDE Plasma 6 Wayland (Rust core + KWin 6 effect + GPUI Studio)"
+pkgdesc="Animated animal & superhero cursor companion for Wayland (KDE Plasma 6 KWin & Hyprland/wlroots wlr-layer-shell + GPUI Studio)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/TKrT0/cat-cursor-custom"
 license=('MIT')
-depends=('kwin' 'libpulse' 'libepoxy' 'vulkan-icd-loader' 'wayland')
-makedepends=('rust' 'cargo' 'cmake' 'extra-cmake-modules' 'pkgconf' 'librsvg')
+depends=('libpulse' 'vulkan-icd-loader' 'wayland')
+optdepends=('kwin: KDE Plasma 6 native compositor effect backend'
+            'libepoxy: required by KDE Plasma 6 KWin effect plugin'
+            'hyprland: native cursor & fullscreen tracking via Hyprland IPC')
+makedepends=('rust' 'cargo' 'pkgconf' 'librsvg')
 
 build() {
     cd "$startdir/../.."
     cargo build --release --workspace
-    cmake -B build-kwin -S platforms/linux/kwin-effect -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-    cmake --build build-kwin -j"$(nproc)"
+    if command -v cmake >/dev/null 2>&1 && pkg-config --exists kwin 2>/dev/null; then
+        cmake -B build-kwin -S platforms/linux/kwin-effect -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+        cmake --build build-kwin -j"$(nproc)"
+    fi
 }
 
 check() {
     cd "$startdir/../.."
-    cargo test --release -p catcursor-core
+    cargo test --release --workspace
 }
 
 package() {
     cd "$startdir/../.."
-    DESTDIR="$pkgdir" cmake --install build-kwin
+    if [ -d build-kwin ]; then
+        DESTDIR="$pkgdir" cmake --install build-kwin
+    fi
     install -Dm755 target/release/cat-cursor "$pkgdir/usr/bin/cat-cursor"
     install -Dm644 packaging/linux/cat-cursor.desktop "$pkgdir/usr/share/applications/cat-cursor.desktop"
     install -Dm644 packaging/linux/cat-cursor.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/cat-cursor.svg"

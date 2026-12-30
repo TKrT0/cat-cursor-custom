@@ -183,37 +183,73 @@ pub fn build_rig(
     };
 
     let up_z = V3::new(0.0, 0.0, 1.0);
+    let hs = s.head * 1.1;
 
+    // Head frame
+    let (f_dir, l_dir, u_dir, head_origin) = if s.animal == Animal::Rock {
+        (V3::new(1.0, 0.0, 0.0), V3::new(0.0, 1.0, 0.0), up_z, V3::new(0.0, 0.0, 17.5 * s.chub * hs))
+    } else {
+        let cyaw = pose.head_yaw.cos();
+        let syaw = pose.head_yaw.sin();
+        let cp = pose.head_pitch.cos();
+        let sp = pose.head_pitch.sin();
+        let cr2 = pose.head_roll.cos();
+        let sr = pose.head_roll.sin();
+        let f_d = V3::new(cyaw * cp, syaw * cp, sp);
+        let l0 = V3::new(-syaw, cyaw, 0.0);
+        let u0 = f_d.cross(l0);
+        (f_d, l0 * cr2 + u0 * sr, u0 * cr2 - l0 * sr, pose.head)
+    };
+    let head_pt = |f: f32, l: f32, u: f32| -> V3 { head_origin + (f_dir * f + l_dir * l + u_dir * u) * hs };
+    let head_r = 19.0 * hs * if s.animal == Animal::Rock { s.chub } else { 1.0 };
+
+    if s.animal == Animal::Rock {
+        // Pet rock: sits stoically on the ground as a chunky boulder with a face
+        let r = 20.0 * s.chub * hs;
+        add(head_pt(-8.0, -5.0, -3.5), r * 0.88, head_pt(8.0, 5.5, -2.5), r * 0.84, Part::Head, 0.0, u_dir, 0.0, 1.0, 0.0);
+        add(head_pt(-4.0, 3.0, 6.5), r * 0.68, head_pt(4.0, -4.0, 4.5), r * 0.62, Part::Head, 8.0, u_dir, 0.0, 1.0, 0.0);
+        add(head_pt(2.0, -11.0, -4.0), r * 0.56, head_pt(-6.0, 11.0, -4.5), r * 0.58, Part::Head, 7.0, u_dir, 0.0, 1.0, 0.0);
+    } else {
     // Torso
     let axis = (pose.chest - pose.hip).normalize();
     let dorsal = (V3::new(-axis.z, 0.0, axis.x) + V3::new(0.0, 0.0, 0.001)).normalize();
-    let hr = pose.hip_r * s.chub;
-    let cr = pose.chest_r * s.chub;
+    let (hip_mul, chest_mul) = match s.animal {
+        Animal::Raccoon => (1.18, 1.08),
+        _ => (1.0, 1.0),
+    };
+    let hr = pose.hip_r * s.chub * hip_mul;
+    let cr = pose.chest_r * s.chub * chest_mul;
     add(pose.hip, hr, pose.chest, cr, Part::Body, 0.0, dorsal, 0.0, 1.0, 0.0);
+    if s.animal == Animal::Raccoon {
+        let belly_a = pose.hip.mix(pose.chest, 0.28) + V3::new(0.0, 0.0, -2.5);
+        let belly_b = pose.hip.mix(pose.chest, 0.62) + V3::new(0.0, 0.0, -1.5);
+        add(belly_a, hr * 1.12, belly_b, cr * 1.08, Part::Body, 9.0, dorsal, 0.2, 0.8, 0.0);
+    }
 
-    // Head frame
-    let cyaw = pose.head_yaw.cos();
-    let syaw = pose.head_yaw.sin();
-    let cp = pose.head_pitch.cos();
-    let sp = pose.head_pitch.sin();
-    let cr2 = pose.head_roll.cos();
-    let sr = pose.head_roll.sin();
-    let f_dir = V3::new(cyaw * cp, syaw * cp, sp);
-    let l0 = V3::new(-syaw, cyaw, 0.0);
-    let u0 = f_dir.cross(l0);
-    let l_dir = l0 * cr2 + u0 * sr;
-    let u_dir = u0 * cr2 - l0 * sr;
-    let hs = s.head * 1.1;
-    let head_pt = |f: f32, l: f32, u: f32| -> V3 { pose.head + (f_dir * f + l_dir * l + u_dir * u) * hs };
-
-    let neck_end = pose.chest.mix(pose.head, 0.6);
-    add(pose.chest, cr * 0.92, neck_end, 13.0 * hs, Part::Neck, 9.0, dorsal, 0.0, 1.0, 0.0);
-    let head_r = 19.0 * hs;
+    let (neck_mix, neck_r) = match s.animal {
+        Animal::Raccoon => (0.72, 16.5 * hs),
+        _ => (0.6, 13.0 * hs),
+    };
+    let neck_end = pose.chest.mix(pose.head, neck_mix);
+    add(pose.chest, cr * 0.92, neck_end, neck_r, Part::Neck, 9.0, dorsal, 0.0, 1.0, 0.0);
     add(head_pt(-1.5, 0.0, 2.0), 18.0 * hs, head_pt(3.0, 0.0, -3.0), 16.0 * hs, Part::Head, 8.0, u_dir, 0.0, 1.0, 0.0);
+    if s.animal == Animal::Raccoon {
+        for side in [1.0f32, -1.0f32] {
+            add(head_pt(-1.0, side * 7.5, -2.5), 11.5 * hs, head_pt(3.5, side * 11.5, -5.0), 10.2 * hs, Part::Head, 7.5, u_dir, 0.0, 1.0, side);
+        }
+    }
 
-    if matches!(s.animal, Animal::Fox | Animal::Dog) {
-        let tip_len = if s.animal == Animal::Fox { 23.0 } else { 19.0 };
-        let tip_r = if s.animal == Animal::Fox { 3.2 } else { 7.0 };
+    if matches!(s.animal, Animal::Fox | Animal::Dog | Animal::Raccoon) {
+        let tip_len = match s.animal {
+            Animal::Fox => 23.0,
+            Animal::Raccoon => 16.0,
+            _ => 19.0,
+        };
+        let tip_r = match s.animal {
+            Animal::Fox => 3.2,
+            Animal::Raccoon => 4.2,
+            _ => 7.0,
+        };
         add(head_pt(8.0, 0.0, -6.0), 10.0 * hs, head_pt(tip_len, 0.0, -7.0), tip_r * hs, Part::Muzzle, 5.0, u_dir, 0.0, 1.0, 0.0);
     }
     if s.animal == Animal::Bear {
@@ -256,6 +292,13 @@ pub fn build_rig(
                 add(head_pt(-2.0, side * 13.0, 12.0), 6.0, mid, 7.5 * e, Part::Ear, 3.0, f_dir, 0.0, 0.5, side);
                 add(mid, 7.5 * e, tip, 6.0 * e, Part::Ear, 2.0, f_dir, 0.5, 1.0, side);
             }
+            Animal::Raccoon => {
+                let tall = (14.5 - 4.0 * back) * e * (1.0 - pose.tuck * 0.55);
+                let mid = head_pt(-2.0 - 3.0 * back, side * (12.5 + 1.5 * back), 10.0 + tall * 0.5);
+                let tip = head_pt(-3.0 - 7.5 * back, side * (14.0 + 3.5 * back), 10.0 + tall);
+                add(head_pt(-1.5, side * 10.5, 8.5), 8.2, mid, 6.8, Part::Ear, 4.0, f_dir, 0.0, 0.5, side);
+                add(mid, 6.8, tip, 4.8 + pose.tuck * 1.5, Part::Ear, 3.0, f_dir, 0.5, 1.0, side);
+            }
             _ => {
                 let tall = (24.0 - 6.0 * back) * e * (1.0 - pose.tuck * 0.55);
                 let mid = head_pt(-2.5 - 4.0 * back, side * (11.0 + 2.0 * back), 9.0 + tall * 0.5);
@@ -267,35 +310,20 @@ pub fn build_rig(
     }
 
     // Legs
+    let (leg_scale, paw_r, foot_len) = match s.animal {
+        Animal::Raccoon => (0.90, 4.8, 2.4),
+        _ => (1.0, 6.0, 3.2),
+    };
     let mut leg = |root: V3, paw: V3, front: bool| {
         let bend = if front { -2.0 } else { 4.0 };
         let knee = root.mix(paw, 0.52) + V3::new(bend, 0.0, 0.0);
-        let foot = paw + V3::new(3.2, 0.0, 0.0);
-        add(
-            root,
-            if front { 8.0 } else { 9.4 },
-            knee,
-            6.7,
-            if front { Part::Foreleg } else { Part::Hindleg },
-            6.0,
-            up_z,
-            0.0,
-            0.5,
-            0.0,
-        );
-        add(
-            knee,
-            6.7,
-            paw,
-            6.0,
-            if front { Part::Forelow } else { Part::Hindlow },
-            4.0,
-            up_z,
-            0.5,
-            1.0,
-            0.0,
-        );
-        add(paw, 6.2, foot, 6.0, Part::Paw, 2.0, up_z, 0.0, 1.0, 0.0);
+        let foot = paw + V3::new(foot_len, 0.0, 0.0);
+        let upper_r = (if front { 8.0 } else { 9.4 }) * leg_scale;
+        let mid_r = 6.7 * leg_scale;
+        let low_r = 6.0 * leg_scale;
+        add(root, upper_r, knee, mid_r, if front { Part::Foreleg } else { Part::Hindleg }, 6.0, up_z, 0.0, 0.5, 0.0);
+        add(knee, mid_r, paw, low_r, if front { Part::Forelow } else { Part::Hindlow }, 4.0, up_z, 0.5, 1.0, 0.0);
+        add(paw, paw_r + 0.2, foot, paw_r, Part::Paw, 2.0, up_z, 0.0, 1.0, 0.0);
     };
     leg(pose.chest + V3::new(0.0, 6.0, -3.0), pose.fl, true);
     leg(pose.chest + V3::new(0.0, -6.0, -3.0), pose.fr, true);
@@ -313,11 +341,23 @@ pub fn build_rig(
         add(n, 7.0 * s.tail, n + V3::new(-1.0, 0.0, 1.0), 7.0 * s.tail, part, 1.0, up_z, 0.0, 1.0, 0.0);
     } else {
         let n = 18usize;
-        let seg = 60.0 * s.tail * (1.0 - pose.tuck * 0.55) / (n as f32);
+        let base_len = match s.animal {
+            Animal::Raccoon => 44.0,
+            _ => 60.0,
+        };
+        let seg = base_len * s.tail * (1.0 - pose.tuck * 0.55) / (n as f32);
         let rad = |t: f32| -> f32 {
-            let thin = 5.2 - 2.2 * t;
-            thin + (s.fluff - 1.0) * 4.2 * (PI * (0.12 + t * 0.86).min(1.0)).sin()
-                + if t == 0.0 { 0.8 } else { 0.0 }
+            match s.animal {
+                Animal::Raccoon => {
+                    let plush = 6.2 + (s.fluff - 1.0).max(0.0) * 2.4 * (PI * (0.15 + t * 0.78).min(1.0)).sin();
+                    plush * (1.0 - 0.12 * t)
+                }
+                _ => {
+                    let thin = 5.2 - 2.2 * t;
+                    thin + (s.fluff - 1.0) * 4.2 * (PI * (0.12 + t * 0.86).min(1.0)).sin()
+                        + if t == 0.0 { 0.8 } else { 0.0 }
+                }
+            }
         };
         for i in 0..n {
             let dir = V3::new(-el.cos() * sd.cos(), el.cos() * sd.sin(), el.sin());
@@ -434,6 +474,7 @@ pub fn build_rig(
             add(head_pt(-5.0, 4.0, 33.0), 5.5, head_pt(-12.0, 14.0 + tilt, 34.0), 2.6, Part::Acc, 1.0, up_z, 0.0, 1.0, 0.0);
             add(head_pt(-13.0, 18.0 + tilt, 30.0), 4.8, head_pt(-13.0, 18.0 + tilt, 30.1), 4.8, Part::White, 0.0, up_z, 0.0, 1.0, 0.0);
         }
+    }
     }
 
     // Uniforms

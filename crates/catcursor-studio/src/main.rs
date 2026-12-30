@@ -103,6 +103,9 @@ fn main() {
                     PlatformEvent::ToggleGlobalShortcut => {
                         let _ = cmd_tx_for_kwin.send(TrayCommand::ToggleEnabled);
                     }
+                    PlatformEvent::ToggleYarn => {
+                        let _ = cmd_tx_for_kwin.send(TrayCommand::ToggleYarn);
+                    }
                 }
             }
         })

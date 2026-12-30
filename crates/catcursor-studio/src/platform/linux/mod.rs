@@ -1,11 +1,19 @@
 //! Linux desktop backends & system tray (`StatusNotifierItem`).
 //!
-//! Currently ships the KDE Plasma 6 KWin D-Bus backend (`kwin.rs`).
-//! Additional Wayland/wlroots backends (e.g. Hyprland `wlr-layer-shell`) can plug
-//! into this module as runtime-dispatched variants behind `PlatformBridge`.
+//! Runtime-dispatches between Hyprland/wlroots (`wlr-layer-shell`) and
+//! KDE Plasma 6 KWin D-Bus (`kwin.rs`) behind `PlatformBridge`.
 
+pub mod backend;
+#[cfg(feature = "layer-shell")]
+pub mod evdev_input;
+#[cfg(feature = "layer-shell")]
+pub mod hyprland_ipc;
 pub mod kwin;
+#[cfg(feature = "layer-shell")]
+pub mod layer;
 pub mod tray;
 
-pub use kwin::{handle_single_instance, KWinBridge as PlatformBridge, KWinEvent as PlatformEvent};
+pub use backend::{
+    handle_single_instance, KWinBridge as PlatformBridge, KWinEvent as PlatformEvent,
+};
 pub use tray::{TrayCommand, TrayController, TraySnapshot};

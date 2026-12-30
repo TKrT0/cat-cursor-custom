@@ -31,6 +31,52 @@ jobs:
       - name: Compile & test Linux GPUI Studio
         run: cargo test -p catcursor-studio
 
+  linux-wlroots-build:
+    name: Linux x64 Binary (Hyprland & wlroots)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Wayland, EGL, PulseAudio & GPUI build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libwayland-dev \
+            libegl-dev \
+            libpulse-dev \
+            libvulkan-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libfontconfig1-dev \
+            libfreetype-dev \
+            libxcb1-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev
+      - name: Check all Linux backend feature combinations
+        run: |
+          cargo check --workspace
+          cargo check -p catcursor-studio --no-default-features --features layer-shell
+          cargo check -p catcursor-studio --no-default-features --features kwin
+      - name: Run workspace unit tests
+        run: cargo test --release --workspace
+      - name: Build wlroots release binary
+        run: cargo build --release -p catcursor-studio --no-default-features --features layer-shell
+      - name: Package wlroots tarball
+        run: |
+          mkdir -p dist/cat-cursor-wlroots
+          cp target/release/cat-cursor dist/cat-cursor-wlroots/cat-cursor
+          cp packaging/linux/cat-cursor.desktop dist/cat-cursor-wlroots/
+          cp packaging/linux/cat-cursor.svg dist/cat-cursor-wlroots/
+          cp LICENSE dist/cat-cursor-wlroots/
+          tar -czf dist/CatCursor-wlroots-linux-x64.tar.gz -C dist cat-cursor-wlroots
+      - name: Upload Linux wlroots Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cat-cursor-linux-wlroots-x64
+          path: dist/CatCursor-wlroots-linux-x64.tar.gz
+
   windows-build:
     name: Windows x64 Binary & Inno Setup Installer
     runs-on: windows-latest
@@ -67,7 +113,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [linux-check, windows-build]
+    needs: [linux-check, linux-wlroots-build, windows-build]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -75,6 +121,11 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: cat-cursor-windows-x64
+          path: release-assets
+      - name: Download Linux wlroots build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: cat-cursor-linux-wlroots-x64
           path: release-assets
       - name: Generate SHA256SUMS.txt
         working-directory: release-assets
@@ -92,6 +143,10 @@ jobs:
             - Automatically hides and restores the native cursor in fullscreen games, fullscreen videos, and lock screen.
             - Automatically imports custom styles and community language packs from `brocketdesign/cat-cursor` if installed.
 
+            ### Linux (Hyprland & wlroots via `wlr-layer-shell`)
+            - Download `CatCursor-wlroots-linux-x64.tar.gz`, extract, and run `./cat-cursor` (or `./cat-cursor --background`).
+            - Or build from source without KWin: `./build.sh --wlroots`
+
             ### Linux (KDE Plasma 6 / Wayland)
             Build and install natively from source or via `packaging/linux/PKGBUILD`:
             ```bash
@@ -100,4 +155,5 @@ jobs:
           files: |
             release-assets/CatCursor-Setup-x64-*.exe
             release-assets/CatCursor-Portable-win-x64.zip
+            release-assets/CatCursor-wlroots-linux-x64.tar.gz
             release-assets/SHA256SUMS.txt

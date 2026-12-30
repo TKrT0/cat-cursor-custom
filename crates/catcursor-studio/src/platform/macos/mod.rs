@@ -14,6 +14,7 @@ pub enum PlatformEvent {
     ActivateWindow,
     QuitApp,
     ToggleGlobalShortcut,
+    ToggleYarn,
 }
 
 #[derive(Clone, Debug)]

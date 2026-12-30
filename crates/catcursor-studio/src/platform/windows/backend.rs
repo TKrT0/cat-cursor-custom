@@ -496,6 +496,7 @@ pub enum KWinEvent {
     ActivateWindow,
     QuitApp,
     ToggleGlobalShortcut,
+    ToggleYarn,
 }
 
 static IPC_EVENTS_TX: OnceLock<Mutex<Option<Sender<KWinEvent>>>> = OnceLock::new();

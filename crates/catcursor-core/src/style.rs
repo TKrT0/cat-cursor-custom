@@ -7,6 +7,8 @@ pub enum Animal {
     Bear = 3,
     Dog = 4,
     Picture = 5,
+    Raccoon = 6,
+    Rock = 7,
 }
 
 impl Animal {
@@ -22,6 +24,8 @@ impl Animal {
             Animal::Bear => "voice-bear",
             Animal::Dog => "voice-dog",
             Animal::Picture => "voice-picture",
+            Animal::Raccoon => "voice-fox",
+            Animal::Rock => "",
         }
     }
 }
@@ -269,6 +273,52 @@ impl Style {
                 ..Default::default()
             },
             Style {
+                id: "manitas".into(),
+                name: "Manitas".into(),
+                animal: Animal::Raccoon,
+                pattern: Pattern::Solid,
+                fur: "7D6E62".into(),
+                fur2: "1E1B1A".into(),
+                eye: "26201D".into(),
+                pupil: "120E0C".into(),
+                pupil_size: 0.90,
+                eye_size: 0.88,
+                outline: "F4F1EA".into(),
+                inner: "F5F2EC".into(),
+                nose: true,
+                accent: "5A4E45".into(),
+                chub: 1.38,
+                head: 1.06,
+                ears: 0.84,
+                tail: 0.78,
+                fluff: 2.55,
+                word: "CHIRR!".into(),
+                ..Default::default()
+            },
+            Style {
+                id: "roky".into(),
+                name: "Roky".into(),
+                animal: Animal::Rock,
+                pattern: Pattern::Solid,
+                fur: "8C8E92".into(),
+                fur2: "6A6D72".into(),
+                eye: "FFFFFF".into(),
+                pupil: "1A1A1A".into(),
+                pupil_size: 0.72,
+                eye_size: 0.96,
+                outline: "F2F2EE".into(),
+                inner: "B0B3B8".into(),
+                nose: false,
+                accent: "787B80".into(),
+                chub: 1.15,
+                head: 1.08,
+                ears: 0.0,
+                tail: 0.0,
+                fluff: 1.0,
+                word: "...".into(),
+                ..Default::default()
+            },
+            Style {
                 id: "santa".into(),
                 name: "Santa Paws".into(),
                 fur: "050505".into(),
@@ -445,6 +495,7 @@ impl Style {
             Animal::Bunny,
             Animal::Bear,
             Animal::Dog,
+            Animal::Raccoon,
         ];
         const PATTERNS: &[Pattern] = &[
             Pattern::Solid,
@@ -470,6 +521,8 @@ impl Style {
             Animal::Bear => "ROAR!",
             Animal::Dog => "WOOF!",
             Animal::Picture => "HEY!",
+            Animal::Raccoon => "CHIRR!",
+            Animal::Rock => "...",
         };
         let h = rng.f32();
         let dark = rng.bool();
@@ -513,7 +566,7 @@ impl Style {
             head: rng.range_f32(0.9, 1.15),
             ears: rng.range_f32(0.8, 1.25),
             tail: rng.range_f32(0.7, 1.2),
-            fluff: if animal == Animal::Fox {
+            fluff: if matches!(animal, Animal::Fox | Animal::Raccoon) {
                 2.4
             } else {
                 rng.range_f32(0.9, 1.9)
