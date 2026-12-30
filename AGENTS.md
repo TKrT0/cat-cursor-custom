@@ -11,9 +11,10 @@ Read this file first before scanning the repo. It avoids full-file reads of larg
 | `crates/catcursor-studio/src/main.rs` | ~279 | Entry point, single-instance guard, daemon/on-demand `Application::run()` tray loop, `#[cfg(target_os = "windows")]` DPI & `WM_QUIT` hooks. |
 | `crates/catcursor-studio/src/ui.rs` | ~4.6k | GPUI 0.2.2 Atelier Studio UI (see section index below — read only the needed slice). |
 | `crates/catcursor-studio/src/platform/mod.rs` | ~35 | OS router exporting unified `PlatformBridge`, `PlatformEvent`, `TrayController`, `TraySnapshot`, `TrayCommand`. |
-| `crates/catcursor-studio/src/platform/linux/` | ~735 | `mod.rs` (Linux backend router), `kwin.rs` (KDE Plasma 6 D-Bus + KGlobalAccel + single-instance), `tray.rs` (`ksni`). |
+| `crates/catcursor-studio/src/platform/linux/` | ~2.7k | `mod.rs`, `backend.rs` (runtime router: `LayerShell` vs `KWin`), `kwin.rs` (KDE Plasma 6 D-Bus + CLI `--toggle`/`--yarn`), `tray.rs` (`ksni`), `hyprland_ipc.rs` (direct UNIX socket cursor & true-fullscreen provider), `evdev_input.rs` (optional filtered passive input spy), `layer/{mod,wayland,gl,runtime,fx}.rs` (`wlr-layer-shell` + EGL/GLES 3.0 + `tiny-skia` 2D FX). |
 | `crates/catcursor-studio/src/platform/windows/` | ~3.9k | `mod.rs`, `backend.rs` (Win32 overlay, WGL GL 3.3, 2D FX, yarn ball, Mini-Cat hardware cursor, dedicated hook thread, fullscreen suppression), `tray.rs` (`Shell_NotifyIconW`). |
-| `crates/catcursor-studio/src/platform/macos/` | ~115 | `mod.rs` scaffold defining the macOS backend/tray contract for future AppKit/Metal/CGEventTap implementation. |
+| `crates/catcursor-studio/src/platform/macos/` | ~125 | `mod.rs` scaffold defining the macOS backend/tray contract for future AppKit/Metal/CGEventTap implementation. |
+| `tools/` | ~260 | `preview.html` + `preview.sh` (connects to `crates/catcursor-core/examples/preview.rs` for zero-recompile WebGL2 pet & shader hot-reload). |
 | `crates/catcursor-studio/src/stage_gl.rs` | ~866 | 60 FPS live preview renderer (EGL GLES 3.0 Linux / WGL GL 3.3 Windows). |
 | `crates/catcursor-studio/src/sound.rs` | ~608 | Shared WAV decoder + polyphonic mixer (PulseAudio Linux / WinMM `waveOut` Windows). |
 | `crates/catcursor-studio/src/avatar.rs` | ~410 | Analytic SDF avatar generator (Studio thumbnails, tray icons, Windows `48×48` hardware Mini-Cat cursor `make_cursor_bgra`). |
