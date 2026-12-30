@@ -1,20 +1,20 @@
 <div align="center">
 
-<img src="packaging/linux/cat-cursor.svg" width="96" height="96" alt="Cat Cursor icon" />
+<img src="docs/assets/banner.png" width="100%" alt="Cat Cursor Custom" />
 
-# Cat Cursor
+<br /><br />
 
-**An animated animal & superhero cursor companion built natively in Rust for Linux (KDE Plasma 6 / Wayland) and Windows 10 / 11.**
+**An animated animal & superhero cursor companion built natively in Rust for Linux (Hyprland / wlroots & KDE Plasma 6) and Windows 10 / 11.**
 
 [![Latest Release](https://img.shields.io/github/v/release/TKrT0/cat-cursor-custom?style=for-the-badge&color=C23A54&label=Release)](https://github.com/TKrT0/cat-cursor-custom/releases)
 [![Build & Package](https://img.shields.io/github/actions/workflow/status/TKrT0/cat-cursor-custom/build.yml?style=for-the-badge&label=CI%20Build)](https://github.com/TKrT0/cat-cursor-custom/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-E5B437?style=for-the-badge)](LICENSE)
 
+![Hyprland / wlroots](https://img.shields.io/badge/Linux-Hyprland%20%2F%20wlroots-3AA8FF?style=flat-square&logo=wayland&logoColor=white)
 ![Linux KDE Plasma 6](https://img.shields.io/badge/Linux-KDE%20Plasma%206%20Wayland-1D99F3?style=flat-square&logo=kde&logoColor=white)
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square&logo=windows&logoColor=white)
 ![Rust 2024](https://img.shields.io/badge/Core-Rust%202024-DEA584?style=flat-square&logo=rust&logoColor=111)
 ![GPUI](https://img.shields.io/badge/Studio-GPUI%200.2-2E8B57?style=flat-square)
-![OpenGL / GLSL](https://img.shields.io/badge/Shaders-GLSL%20330%20%2F%20300%20ES-5586A4?style=flat-square&logo=opengl&logoColor=white)
 
 <br />
 
@@ -26,7 +26,18 @@
 
 ---
 
-## ✨ Visual Showcase
+## Quick Start
+
+| Platform | Install & Run |
+| :--- | :--- |
+| **Hyprland / wlroots (Linux)** | `./build.sh --wlroots && ./target/release/cat-cursor --background` |
+| **KDE Plasma 6 (Linux)** | `./build.sh --install && cat-cursor` |
+| **Arch Linux (`PKGBUILD`)** | `cd packaging/linux && makepkg -si && cat-cursor` |
+| **Windows 10 / 11 (`x64`)** | Download `CatCursor-Setup-x64-*.exe` from [Releases](https://github.com/TKrT0/cat-cursor-custom/releases) |
+
+---
+
+## Visual Showcase
 
 <table>
   <tr>
@@ -45,28 +56,39 @@
 
 ---
 
-## 🚀 Highlights & Platform Support
+## Highlights & Platform Support
 
-| Capability | 🐧 Linux (KDE Plasma 6 / Wayland) | 🪟 Windows 10 / 11 (`x64`) |
-| :--- | :---: | :---: |
-| **Shared Rust Physics & Rig Core (`< 50 µs/frame`)** | ✅ `catcursor-core` | ✅ `catcursor-core` |
-| **GPU-Accelerated GPUI Atelier Studio** | ✅ Vulkan / Wayland CSD | ✅ DirectX 11 / Aero Snap + Snap Layouts |
-| **Desktop Renderer** | ✅ Native KWin 6 GLSL compositor pass | ✅ Dynamic WGL OpenGL 3.3 layered overlay (`1280×1280` max) |
-| **18 Built-in Companions + 6 Superheroes (Particles)** | ✅ 1-draw-call batched sparks | ✅ 1-draw-call batched sparks + 60.0 FPS timer |
-| **Interactive Throwable Desktop Yarn Ball** | ✅ Cross-monitor bounds | ✅ Cross-monitor `64×64` layered ball + grab/fling |
-| **Multi-Monitor & Mixed-DPI Aware** | ✅ Per-output `RenderViewport` | ✅ Per-Monitor DPI V2 + dynamic monitor scale |
-| **Fullscreen Game / Video Auto-Hide** | ✅ Per-monitor + `isBlank` | ✅ Per-monitor + D3D/Steam + 0 ms unhooked input |
-| **Taskbar & App Preview Cursor Support** | ✅ Native compositor Z-order | ✅ Automatic `48×48` hardware Mini-Cat cursor on top |
-| **Native System Tray & Global Hotkey** | ✅ `KStatusNotifierItem` + `Ctrl+Alt+Shift+C` | ✅ `Shell_NotifyIconW` + `Ctrl+Alt+Shift+C` |
-| **Sound Effects** | ✅ PipeWire / PulseAudio | ✅ Native WinMM polyphonic mixer |
-| **Upstream `brocketdesign/cat-cursor` Compatibility** | ✅ Auto-imports custom styles & language packs | ✅ Auto-imports custom styles & language packs |
+| Capability | Hyprland / wlroots (`wlr-layer-shell`) | KDE Plasma 6 (Wayland) | Windows 10 / 11 (`x64`) |
+| :--- | :---: | :---: | :---: |
+| **Shared Rust Core (`< 50 µs/frame`)** | Yes (`catcursor-core`) | Yes (`catcursor-core`) | Yes (`catcursor-core`) |
+| **GPU-Accelerated GPUI Atelier Studio** | Vulkan / Wayland CSD | Vulkan / Wayland CSD | DirectX 11 / Aero Snap |
+| **Desktop Renderer** | `zwlr_layer_surface_v1` + EGL/GLES 3.0 | Native KWin 6 GLSL pass | Dynamic WGL GL 3.3 layered overlay |
+| **20 Built-in Companions (incl. Manitas & Roky) + 6 Heroes** | Batched sparks | Batched sparks | Batched sparks |
+| **Interactive Throwable Desktop Yarn Ball** | Cross-monitor bounds | Cross-monitor bounds | Cross-monitor layered ball |
+| **Multi-Monitor & HiDPI** | Per-output surfaces + Hyprland IPC | Per-output `RenderViewport` | Per-Monitor DPI V2 |
+| **Fullscreen Game / Video Auto-Hide** | True fullscreen only (`fullscreen == 2`) | Per-monitor + `isBlank` | Per-monitor + D3D/Steam |
+| **Global Clicks / Scroll / Typing** | Optional passive `evdev` (`input` group) | Native `CatInputSpy` | Dedicated `WinHookThread` |
+| **Native System Tray & Global Toggle** | SNI + `cat-cursor --toggle` | SNI + `Ctrl+Alt+Shift+C` | `Shell_NotifyIconW` + `Ctrl+Alt+Shift+C` |
+| **Sound Effects** | PipeWire / PulseAudio | PipeWire / PulseAudio | Native WinMM polyphonic mixer |
+
+### Approximate Resource Usage
+
+| Platform | Mode | CPU (1 core) | RAM (`VmRSS`) |
+| :--- | :--- | :---: | :---: |
+| **Hyprland (`0.57.2`)** | Background (`--background`) | ~1.7–2.0% | ~115 MB |
+| **Hyprland (`0.57.2`)** | Studio window open | ~16–17.5% | ~115 MB |
+| **KDE Plasma 6** | Background (`--background`) | ~1–2% | ~30–40 MB |
+| **Windows 10 / 11** | Background (`--background`) | ~2–4% | ~40–60 MB |
+| **All platforms** | Fullscreen games / videos | ~0% | Auto-hidden |
+
+*Tested on `v1.0.0` (`experimental-wlroots`), Hyprland `0.57.2`, CachyOS Linux (`7.3.9`), `rustc 1.99.0`. Closing Studio frees all Studio GPU memory.*
 
 ---
 
 ## 🎨 Features
 
 ### 🐾 Companions, Superheroes & Atelier Studio
-- **18 Built-in Characters:** *Midnight, Marmalade, Tuxedo, Calico, Siamese, Smoke, Fox, Bunny, Bear, Puppy, Santa Paws*, custom **Emoji / Picture sticker** mode, plus **6 Superheroes** (*Voltpaw, Emberfox, Frostbun, Bouldor, Duskclaw, Novahound*) with GPU-batched particle trails (lightning, fire, ice, quake, shadow, stardust).
+- **20 Built-in Characters:** *Midnight, Marmalade, Tuxedo, Calico, Siamese, Smoke, Fox, Bunny, Bear, Puppy, Santa Paws*, **Manitas** (chonky raccoon), **Roky** (stoic pet rock), custom **Emoji / Picture sticker** mode, plus **6 Superheroes** (*Voltpaw, Emberfox, Frostbun, Bouldor, Duskclaw, Novahound*) with GPU-batched particle trails (lightning, fire, ice, quake, shadow, stardust).
 - **Interactive 60 FPS Stage:** Click to paw-tap, right/middle-click for alternate paws, scroll to roll, drag horizontally to rotate, or preview any of the 17 procedural animations live.
 - **Deep Customization:** Coat patterns, body/head/ears/tail/fluff/eye/pupil sliders, 2D GPU HSV + HEX color picker, accessories (collar, bow, Santa hat, cape), hero powers, custom PNG/JPEG/emoji stickers, and a **Surprise Me** generator.
 - **Zero-VRAM Background Mode:** Closing the Studio window (`×`, `Esc`, or `Ctrl+W`) exits the GPUI window and releases all Studio GPU memory while keeping the desktop companion, tray, audio, and global shortcut alive.
@@ -260,11 +282,22 @@ See [**docs/ARCHITECTURE.md**](docs/ARCHITECTURE.md) for the technical architect
 
 ---
 
-## 💖 Credits & License
+## FAQ & Common Issues
+
+- **The companion disappears in fullscreen:** Intentional for fullscreen games and videos (0% GPU / 0 ms input lag). On Hyprland, maximized windows (`fullscreen == 1`) keep the pet visible; only true fullscreen (`fullscreen == 2`) hides it.
+- **Native cursor stuck invisible in Hyprland:** Run `hyprctl keyword cursor:invisible false`.
+- **Clicks, scroll, or typing don't trigger on Hyprland:** Add your user to the `input` group (`sudo usermod -aG input "$USER"`) and log back in.
+- **Tray icon doesn't appear on Hyprland:** Requires a StatusNotifierItem bar (Waybar `tray`, AGS, or Quickshell). You can always control it via `cat-cursor`, `cat-cursor --toggle`, or `cat-cursor --yarn`.
+- **Build fails with `unable to find library -lxkbcommon-x11` (Debian/Ubuntu):** Install `sudo apt install libxkbcommon-dev libxkbcommon-x11-dev`.
+
+---
+
+## Credits, Collaborators & License
 
 > **Origin & Attribution**
-> This project is an independent cross-platform native port inspired by [**brocketdesign/cat-cursor**](https://github.com/brocketdesign/cat-cursor). The original character roster, procedural animation concepts, multi-language packs, and sound assets originate from upstream `brocketdesign/cat-cursor`; the Rust simulation engine (`catcursor-core`), KWin 6 Wayland compositor plugin (`kwin-effect`), native Win32/OpenGL 3.3 Core layered overlay & hardware Mini-Cat cursor (`win_backend`), GLSL SDF & particle shaders, and GPUI Atelier Studio (`catcursor-studio`) were built natively for Linux and Windows.
+> This project is an independent cross-platform native port inspired by [**brocketdesign/cat-cursor**](https://github.com/brocketdesign/cat-cursor). The original character roster, procedural animation concepts, multi-language packs, and sound assets originate from upstream `brocketdesign/cat-cursor`; the Rust simulation engine (`catcursor-core`), KWin 6 Wayland compositor plugin (`kwin-effect`), Hyprland / wlroots `wlr-layer-shell` EGL backend, native Win32/OpenGL 3.3 Core layered overlay & hardware Mini-Cat cursor (`win_backend`), GLSL SDF & particle shaders, and GPUI Atelier Studio (`catcursor-studio`) were built natively for Linux and Windows.
 
 - **Upstream Inspiration & Assets:** [brocketdesign/cat-cursor](https://github.com/brocketdesign/cat-cursor)
 - **Linux KDE Plasma 6 & Windows 10/11 Port:** [TKrT0/cat-cursor-custom](https://github.com/TKrT0/cat-cursor-custom)
+- **Collaborators:** Community contributors (wlroots / Hyprland backend, Manitas, Roky, live WebGL2 previewer)
 - Licensed under the **MIT License** — see [LICENSE](LICENSE).
