@@ -1,0 +1,1251 @@
+<!DOCTYPE html>
+<html lang="en" data-palette="warm" data-sel="ink">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cat Cursor Studio — 5 Fresh Flat Layout Proposals</title>
+<style>
+  /* =========================================================================
+     STRICT FLAT DESIGN SYSTEM — ZERO GRADIENTS, ZERO DROP SHADOWS
+     ========================================================================= */
+  :root {
+    --font-ui: "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+    --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+
+    /* STRICT SYMMETRY TOKENS */
+    --h-ctrl: 32px;    /* EVERY button, input, pill, swatch, tab = 32px */
+    --h-bar: 48px;     /* EVERY topbar, header, footer = 48px (8px + 32px + 8px) */
+    --sp-1: 8px;       /* Inner control gap */
+    --sp-2: 16px;      /* Panel padding & section gutter */
+    --sp-3: 24px;      /* Major layout breathing room */
+    --r-ctrl: 6px;     /* Unified control radius */
+    --r-card: 10px;    /* Unified container radius */
+  }
+
+  /* 1. True Neutral Graphite (Zero Blue Cast) */
+  [data-palette="neutral"] {
+    --l0: #0D0D0D;
+    --l1: #141414;
+    --l2: #1A1A1A;
+    --l3: #242424;
+    --l3-h: #2E2E2E;
+    --b1: #2B2B2B;
+    --b2: #3D3D3D;
+    --t1: #F5F5F5;
+    --t2: #A3A3A3;
+    --t3: #707070;
+    --acc: #F59E0B;
+    --acc-bg: #292011;
+    --ok: #3DD68C;
+    --ok-bg: #10281E;
+    --is-light: 0;
+  }
+
+  /* 2. Warm Charcoal & Sand (Cozy, Tactile) */
+  [data-palette="warm"] {
+    --l0: #141311;
+    --l1: #1B1917;
+    --l2: #22201D;
+    --l3: #2C2925;
+    --l3-h: #36322D;
+    --b1: #34302B;
+    --b2: #47413A;
+    --t1: #F4F1EC;
+    --t2: #ADA69B;
+    --t3: #7D766C;
+    --acc: #E06D44;
+    --acc-bg: #2E1D17;
+    --ok: #4ADE80;
+    --ok-bg: #15291C;
+    --is-light: 0;
+  }
+
+  /* 3. Lifted Matte Dark (Restful — Midnight black cat pops clearly) */
+  [data-palette="lifted"] {
+    --l0: #1A1B1F;
+    --l1: #202228;
+    --l2: #262930;
+    --l3: #30343D;
+    --l3-h: #3A3F4A;
+    --b1: #373C47;
+    --b2: #4A505F;
+    --t1: #F3F5F8;
+    --t2: #B0B7C4;
+    --t3: #7F8796;
+    --acc: #E85D75;
+    --acc-bg: #352028;
+    --ok: #3DD68C;
+    --ok-bg: #193026;
+    --is-light: 0;
+  }
+
+  /* 4. Swiss Daylight (Light-First Crisp Paper & Ink) */
+  [data-palette="daylight"] {
+    --l0: #EFEFE9;
+    --l1: #E6E6DF;
+    --l2: #FFFFFF;
+    --l3: #F4F4F0;
+    --l3-h: #E7E7E0;
+    --b1: #D4D4CC;
+    --b2: #B8B8AE;
+    --t1: #111110;
+    --t2: #52524E;
+    --t3: #7A7A74;
+    --acc: #EA580C;
+    --acc-bg: #FFF0E8;
+    --ok: #15803D;
+    --ok-bg: #E7F6ED;
+    --is-light: 1;
+  }
+
+  /* 5. High-Contrast Mono (Nothing / Teenage Engineering) */
+  [data-palette="mono"] {
+    --l0: #000000;
+    --l1: #0D0D0D;
+    --l2: #141414;
+    --l3: #1F1F1F;
+    --l3-h: #2A2A2A;
+    --b1: #2E2E2E;
+    --b2: #4A4A4A;
+    --t1: #FFFFFF;
+    --t2: #A8A8A8;
+    --t3: #737373;
+    --acc: #FF3B30;
+    --acc-bg: #291110;
+    --ok: #22C55E;
+    --ok-bg: #0D2617;
+    --is-light: 0;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+  html, body {
+    height: 100%;
+    background: #07080B;
+    color: var(--t1);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.4;
+    overflow: hidden;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+
+  /* =========================================================================
+     5 MODERN SELECTION INDICATOR STYLES (ZERO AI-SLOP TINTED BOXES)
+     ========================================================================= */
+
+  /* 1. SOLID INK (Vercel / Apple / Nothing — crisp high-contrast inversion) */
+  [data-sel="ink"] .btn.active,
+  [data-sel="ink"] .seg button.active,
+  [data-sel="ink"] .o4-acts button.active,
+  [data-sel="ink"] .o4-pill.sel {
+    background: var(--t1);
+    border-color: var(--t1);
+    color: var(--l0);
+    font-weight: 600;
+  }
+  [data-sel="ink"] .bento-tile.sel,
+  [data-sel="ink"] .o5-item.sel {
+    background: var(--l3-h);
+    border-color: var(--t1);
+    color: var(--t1);
+  }
+
+  /* 2. HARDWARE DOT (Teenage Engineering / Braun — clean surface + 6px LED dot) */
+  [data-sel="dot"] .btn.active,
+  [data-sel="dot"] .seg button.active,
+  [data-sel="dot"] .o4-acts button.active,
+  [data-sel="dot"] .o4-pill.sel,
+  [data-sel="dot"] .bento-tile.sel,
+  [data-sel="dot"] .o5-item.sel {
+    background: var(--l3-h);
+    border-color: var(--b2);
+    color: var(--t1);
+    font-weight: 600;
+    position: relative;
+  }
+  [data-sel="dot"] .btn.active::before,
+  [data-sel="dot"] .seg button.active::before,
+  [data-sel="dot"] .o4-acts button.active::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--acc);
+    flex-shrink: 0;
+  }
+  [data-sel="dot"] .bento-tile.sel::after,
+  [data-sel="dot"] .o5-item.sel::after,
+  [data-sel="dot"] .o4-pill.sel::after {
+    content: "";
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--acc);
+  }
+  [data-sel="dot"] .o5-item.sel::after,
+  [data-sel="dot"] .o4-pill.sel::after {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  /* 3. SOLID ACCENT FILL (Bold, tactile, zero murky semi-transparent tint) */
+  [data-sel="fill"] .btn.active,
+  [data-sel="fill"] .seg button.active,
+  [data-sel="fill"] .o4-acts button.active,
+  [data-sel="fill"] .o4-pill.sel {
+    background: var(--acc);
+    border-color: var(--acc);
+    color: #0B0C0E;
+    font-weight: 700;
+  }
+  [data-palette="daylight"][data-sel="fill"] .btn.active,
+  [data-palette="daylight"][data-sel="fill"] .seg button.active,
+  [data-palette="daylight"][data-sel="fill"] .o4-acts button.active,
+  [data-palette="daylight"][data-sel="fill"] .o4-pill.sel {
+    color: #FFFFFF;
+  }
+  [data-sel="fill"] .bento-tile.sel,
+  [data-sel="fill"] .o5-item.sel {
+    background: var(--l3-h);
+    border: 2px solid var(--acc);
+    color: var(--t1);
+  }
+
+  /* 4. EDGE BAR (Linear / Arc — neutral lift + sharp 2px accent bar) */
+  [data-sel="bar"] .btn.active,
+  [data-sel="bar"] .seg button.active,
+  [data-sel="bar"] .o4-acts button.active,
+  [data-sel="bar"] .o4-pill.sel {
+    background: var(--l3-h);
+    border-color: var(--b1);
+    color: var(--t1);
+    font-weight: 600;
+    position: relative;
+    overflow: hidden;
+  }
+  [data-sel="bar"] .btn.active::after,
+  [data-sel="bar"] .seg button.active::after,
+  [data-sel="bar"] .o4-acts button.active::after,
+  [data-sel="bar"] .o4-pill.sel::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 0;
+    height: 2px;
+    background: var(--acc);
+  }
+  [data-sel="bar"] .bento-tile.sel,
+  [data-sel="bar"] .o5-item.sel {
+    background: var(--l3-h);
+    border-color: var(--b2);
+    color: var(--t1);
+    position: relative;
+    overflow: hidden;
+  }
+  [data-sel="bar"] .bento-tile.sel::before,
+  [data-sel="bar"] .o5-item.sel::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    background: var(--acc);
+  }
+
+  /* 5. SURGICAL HAIRLINE (Swiss Editorial — quiet neutral + crisp 1px accent frame) */
+  [data-sel="ring"] .btn.active,
+  [data-sel="ring"] .seg button.active,
+  [data-sel="ring"] .o4-acts button.active,
+  [data-sel="ring"] .o4-pill.sel,
+  [data-sel="ring"] .bento-tile.sel,
+  [data-sel="ring"] .o5-item.sel {
+    background: var(--l2);
+    border-color: var(--acc);
+    color: var(--t1);
+    font-weight: 600;
+  }
+  .harness { height: 100vh; display: flex; flex-direction: column; }
+
+  .meta-bar {
+    height: 48px;
+    background: #0A0C10;
+    border-bottom: 1px solid #1E2430;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+    color: #F1F3F8;
+  }
+
+  .meta-seg {
+    display: flex;
+    gap: 4px;
+    background: #12151C;
+    border: 1px solid #232937;
+    padding: 3px;
+    border-radius: 8px;
+  }
+
+  .m-tab {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #9AA4B8;
+    white-space: nowrap;
+  }
+  .m-tab:hover { background: #1C212D; color: #F1F3F8; }
+  .m-tab.active { background: #262E3D; color: #F1F3F8; font-weight: 600; }
+
+  .m-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    background: #151922;
+    border: 1px solid #283042;
+    color: #D2D9E6;
+    font-size: 12px;
+  }
+  .m-btn:hover { background: #1E2432; }
+  .m-btn.active { background: #2B161F; border-color: #E85D75; color: #FFF; }
+
+  .meta-sub {
+    height: 32px;
+    background: #0E1117;
+    border-bottom: 1px solid #1B202B;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #9AA4B8;
+    flex-shrink: 0;
+  }
+  .meta-sub strong { color: #F1F3F8; }
+  .meta-sub code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #171C26;
+    border: 1px solid #272F40;
+    color: #7DD3FC;
+  }
+
+  .stage-host {
+    flex: 1;
+    padding: 14px;
+    display: flex;
+    overflow: hidden;
+  }
+
+  .win {
+    flex: 1;
+    background: var(--l0);
+    border: 1px solid var(--b2);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+
+  .opt { display: none; flex: 1; overflow: hidden; }
+  .opt.active { display: flex; }
+
+  /* Spec overlay */
+  .spec {
+    display: none;
+    position: absolute;
+    z-index: 40;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #0F172A;
+    border: 1px solid #38BDF8;
+    color: #7DD3FC;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  body.specs .spec { display: inline-block; }
+  body.specs .sb { outline: 1px dashed rgba(56, 189, 248, 0.45); outline-offset: -1px; }
+
+  /* =========================================================================
+     SHARED FLAT UI PRIMITIVES — 100% SYMMETRICAL 32PX CONTROLS / 48PX BARS
+     ========================================================================= */
+  .dot-ok { width: 8px; height: 8px; border-radius: 999px; background: var(--ok); flex-shrink: 0; }
+
+  .power-icon-btn {
+    width: var(--h-ctrl);
+    height: var(--h-ctrl);
+    border-radius: var(--r-ctrl);
+    background: var(--l3);
+    border: 1px solid var(--b1);
+    display: grid;
+    place-items: center;
+    position: relative;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .power-icon-btn:hover {
+    background: var(--l3-h);
+    border-color: var(--b2);
+  }
+  .power-icon-btn.is-off svg {
+    filter: grayscale(1);
+    opacity: 0.42;
+  }
+  .power-icon-btn .pwr-dot {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--ok);
+    border: 2px solid var(--l3);
+  }
+  .power-icon-btn:hover .pwr-dot {
+    border-color: var(--l3-h);
+  }
+  .power-icon-btn.is-off .pwr-dot {
+    display: none;
+  }
+
+  .wc { display: flex; gap: var(--sp-1); }
+  .wc button {
+    width: var(--h-ctrl);
+    height: var(--h-ctrl);
+    border-radius: var(--r-ctrl);
+    border: 1px solid transparent;
+    color: var(--t2);
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+  }
+  .wc button:hover { background: var(--l3-h); border-color: var(--b1); color: var(--t1); }
+
+  .btn {
+    height: var(--h-ctrl);
+    padding: 0 12px;
+    border-radius: var(--r-ctrl);
+    background: var(--l3);
+    border: 1px solid var(--b1);
+    color: var(--t2);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-1);
+    white-space: nowrap;
+  }
+  .btn.sq { width: var(--h-ctrl); padding: 0; }
+  .btn:hover { background: var(--l3-h); color: var(--t1); border-color: var(--b2); }
+
+  .seg {
+    display: inline-flex;
+    padding: 3px;
+    gap: 4px;
+    background: var(--l1);
+    border: 1px solid var(--b1);
+    border-radius: 8px;
+  }
+  .seg button {
+    height: var(--h-ctrl);
+    min-width: 64px;
+    padding: 0 12px;
+    border-radius: var(--r-ctrl);
+    border: 1px solid transparent;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--t2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .seg button:hover { color: var(--t1); background: var(--l3-h); }
+
+  .field {
+    height: var(--h-ctrl);
+    padding: 0 12px;
+    border-radius: var(--r-ctrl);
+    background: var(--l3);
+    border: 1px solid var(--b1);
+    color: var(--t1);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+
+  .btn-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--sp-1);
+  }
+  .btn-grid-3 .btn { width: 100%; }
+
+  .sw {
+    display: flex; align-items: center; gap: var(--sp-1);
+    height: var(--h-ctrl); padding: 0 12px;
+    border-radius: var(--r-ctrl);
+    background: var(--l3);
+    border: 1px solid var(--b1);
+    font-size: 12px;
+  }
+  .sw-c { width: 16px; height: 16px; border-radius: 999px; border: 1px solid var(--b2); flex-shrink: 0; }
+
+  .tog-row {
+    height: var(--h-ctrl);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .tog {
+    width: 36px; height: 20px; border-radius: 999px; background: var(--b2);
+    padding: 2px; display: flex; align-items: center; cursor: pointer;
+  }
+  .tog.on { background: var(--acc); justify-content: flex-end; }
+  .tog i { width: 16px; height: 16px; border-radius: 999px; background: #FFF; display: block; }
+
+  .sl { display: flex; flex-direction: column; gap: var(--sp-1); }
+  .sl-h { display: flex; justify-content: space-between; font-size: 12px; color: var(--t2); }
+  .sl-h b { font-family: var(--font-mono); font-size: 11px; color: var(--t1); }
+  .sl-t { height: 6px; border-radius: 999px; background: var(--l3); border: 1px solid var(--b1); overflow: hidden; }
+  .sl-f { height: 100%; background: var(--acc); }
+
+  .cap {
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--t3); margin-bottom: var(--sp-1);
+  }
+
+  /* =========================================================================
+     OPTION 1: BENTO STUDIO (MODULAR FLAT TILES, 16PX GUTTER, 48PX BAR)
+     ========================================================================= */
+  .o1 { flex-direction: column; background: var(--l0); }
+  .o1-top {
+    height: var(--h-bar); padding: 0 var(--sp-2); background: var(--l1); border-bottom: 1px solid var(--b1);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; position: relative;
+  }
+  .o1-grid {
+    flex: 1; padding: var(--sp-2); display: grid; gap: var(--sp-2);
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 96px;
+    overflow: hidden;
+  }
+  .bento {
+    background: var(--l2);
+    border: 1px solid var(--b1);
+    border-radius: var(--r-card);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .bento-stage {
+    background: var(--l1);
+    padding: var(--sp-2);
+    justify-content: space-between;
+    align-items: center;
+  }
+  .bento-roster {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 var(--sp-2);
+    gap: var(--sp-1);
+    overflow-x: auto;
+  }
+  .bento-tile {
+    height: 64px; width: 132px; padding: 0 12px;
+    border-radius: var(--r-ctrl); background: var(--l3); border: 1px solid var(--b1);
+    display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; cursor: pointer;
+  }
+  .bento-tile:hover { background: var(--l3-h); border-color: var(--b2); }
+
+  /* =========================================================================
+     OPTION 2: CANVAS FIRST + SLIDE-OUT SHEET (48PX BARS, 16PX INSET)
+     ========================================================================= */
+  .o2 { flex-direction: column; background: var(--l0); position: relative; }
+  .o2-bar {
+    height: var(--h-bar); padding: 0 var(--sp-2); display: flex; align-items: center;
+    justify-content: space-between; flex-shrink: 0; position: relative; z-index: 5;
+  }
+  .o2-canvas {
+    flex: 1; display: grid; place-items: center; position: relative;
+    padding-right: 0; transition: padding-right 0.15s ease;
+  }
+  .o2-canvas.shifted { padding-right: 384px; }
+  .o2-sheet {
+    position: absolute; top: 64px; right: 16px; bottom: 64px; width: 368px;
+    background: var(--l2); border: 1px solid var(--b2); border-radius: var(--r-card);
+    display: flex; flex-direction: column; overflow: hidden; z-index: 10;
+  }
+  .o2-sheet.hidden { display: none; }
+  .o2-sheet-head {
+    height: var(--h-bar); padding: 0 var(--sp-2); border-bottom: 1px solid var(--b1);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  }
+  .o2-sheet-body { flex: 1; overflow-y: auto; padding: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); }
+  .o2-bottom {
+    height: var(--h-bar); padding: 0 var(--sp-2); display: flex; align-items: center;
+    justify-content: space-between; flex-shrink: 0;
+  }
+
+  /* =========================================================================
+     OPTION 3: CENTERED UTILITY (864PX SPINE, 48PX BAR, 16PX RHYTHM)
+     ========================================================================= */
+  .o3 { flex-direction: column; background: var(--l0); }
+  .o3-top {
+    height: var(--h-bar); padding: 0 var(--sp-2); border-bottom: 1px solid var(--b1); background: var(--l1);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  }
+  .o3-scroll {
+    flex: 1; overflow-y: auto; padding: var(--sp-3);
+    display: flex; justify-content: center; align-items: flex-start;
+  }
+  .o3-spine {
+    width: 100%; max-width: 864px; display: flex; flex-direction: column; gap: var(--sp-2); position: relative;
+  }
+  .o3-hero {
+    height: 208px; background: var(--l2); border: 1px solid var(--b1); border-radius: var(--r-card);
+    padding: var(--sp-2) var(--sp-3); display: flex; align-items: center; gap: var(--sp-3); position: relative;
+  }
+  .o3-panel {
+    background: var(--l2); border: 1px solid var(--b1); border-radius: var(--r-card);
+    padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); position: relative;
+  }
+
+  /* =========================================================================
+     OPTION 4: SWISS HAIRLINE GRID (48PX BARS, 32PX CONTROLS, 0PX RADIUS)
+     ========================================================================= */
+  .o4 { flex-direction: column; background: var(--l0); }
+  .o4-bar {
+    height: var(--h-bar); padding: 0 var(--sp-2); background: var(--l1); border-bottom: 1px solid var(--b1);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; position: relative;
+  }
+  .o4-ticker {
+    height: var(--h-bar); padding: 0 var(--sp-2); background: var(--l0); border-bottom: 1px solid var(--b1);
+    display: flex; align-items: center; gap: var(--sp-1); overflow-x: auto; flex-shrink: 0; position: relative;
+  }
+  .o4-pill {
+    height: var(--h-ctrl); padding: 0 12px; border: 1px solid var(--b1); background: var(--l1);
+    display: inline-flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; font-size: 12px;
+  }
+  .o4-pill:hover { background: var(--l3); }
+  .o4-split { flex: 1; display: flex; overflow: hidden; }
+  .o4-left {
+    width: 44%; border-right: 1px solid var(--b1); background: var(--l0);
+    display: flex; flex-direction: column; position: relative;
+  }
+  .o4-stage { flex: 1; display: grid; place-items: center; }
+  .o4-acts {
+    height: var(--h-bar); padding: 0 var(--sp-2); border-top: 1px solid var(--b1); background: var(--l1);
+    display: grid; grid-template-columns: repeat(6, 1fr); align-items: center; gap: var(--sp-1);
+  }
+  .o4-acts button {
+    height: var(--h-ctrl); border: 1px solid var(--b1); background: var(--l3);
+    font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; color: var(--t2);
+  }
+  .o4-acts button:hover { background: var(--l3-h); color: var(--t1); }
+  .o4-right { flex: 1; background: var(--l2); overflow-y: auto; position: relative; }
+  .o4-row {
+    display: grid; grid-template-columns: 144px 1fr; align-items: center;
+    padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--b1); gap: var(--sp-2);
+  }
+  .o4-k { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; color: var(--t3); }
+
+  /* =========================================================================
+     OPTION 5: NATIVE MASTER-DETAIL (256PX SIDEBAR, 48PX HEAD/FOOT, 32PX BTNS)
+     ========================================================================= */
+  .o5 { flex-direction: row; background: var(--l0); }
+  .o5-side {
+    width: 256px; background: var(--l1); border-right: 1px solid var(--b1);
+    display: flex; flex-direction: column; flex-shrink: 0; position: relative;
+  }
+  .o5-side-top {
+    height: var(--h-bar); padding: 0 var(--sp-2); border-bottom: 1px solid var(--b1);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .o5-list { flex: 1; overflow-y: auto; padding: var(--sp-1); display: flex; flex-direction: column; gap: 4px; }
+  .o5-item {
+    height: 40px; padding: 0 12px; border-radius: var(--r-ctrl); border: 1px solid transparent;
+    display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); cursor: pointer;
+  }
+  .o5-item:hover { background: var(--l3); }
+  .o5-side-foot {
+    height: var(--h-bar); padding: 0 var(--sp-2); border-top: 1px solid var(--b1);
+    display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: var(--sp-1);
+  }
+  .o5-side-foot .btn { width: 100%; }
+  .o5-main { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .o5-head {
+    height: var(--h-bar); padding: 0 var(--sp-2); background: var(--l1); border-bottom: 1px solid var(--b1);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  }
+  .o5-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+</style>
+</head>
+<body>
+<div class="harness">
+  <div class="meta-bar">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <strong style="font-size:13px;">5 Fresh Proposals</strong>
+      <div class="meta-seg">
+        <button class="m-tab active" data-o="1">1 · Bento Studio</button>
+        <button class="m-tab" data-o="2">2 · Canvas + Sheet</button>
+        <button class="m-tab" data-o="3">3 · Centered Utility</button>
+        <button class="m-tab" data-o="4">4 · Swiss Grid</button>
+        <button class="m-tab" data-o="5">5 · Master-Detail</button>
+      </div>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <div class="meta-seg" id="palette-seg">
+        <button class="m-tab" data-pal="neutral">Neutral</button>
+        <button class="m-tab active" data-pal="warm">Warm</button>
+        <button class="m-tab" data-pal="lifted">Lifted</button>
+        <button class="m-tab" data-pal="daylight">Daylight</button>
+        <button class="m-tab" data-pal="mono">Mono</button>
+      </div>
+      <button class="m-btn active" id="btn-cat-acc" title="Tint active accents from the selected companion (contrast-clamped)">Cat Accent: On</button>
+      <button class="m-btn" id="btn-specs">px Specs</button>
+    </div>
+  </div>
+
+  <div class="meta-sub" id="meta-sub">
+    <div id="meta-desc-text"><strong>1 · Bento Studio:</strong> Modular flat tiles on a <code>16px</code> gutter grid. Every button/input/swatch = <code>32px</code>, every bar = <code>48px</code>.</div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <span style="font-size:11px; color:#7A8499;">Selection:</span>
+      <div class="meta-seg" style="padding:2px;">
+        <button class="m-tab active" style="height:22px; padding:0 9px; font-size:11px;" data-sel="ink">Solid Ink</button>
+        <button class="m-tab" style="height:22px; padding:0 9px; font-size:11px;" data-sel="dot">LED Dot</button>
+        <button class="m-tab" style="height:22px; padding:0 9px; font-size:11px;" data-sel="fill">Accent Fill</button>
+        <button class="m-tab" style="height:22px; padding:0 9px; font-size:11px;" data-sel="bar">Edge Bar</button>
+        <button class="m-tab" style="height:22px; padding:0 9px; font-size:11px;" data-sel="ring">Hairline</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage-host">
+    <div class="win">
+
+      <!-- =================================================================
+           OPTION 1: BENTO STUDIO
+           ================================================================= -->
+      <div class="opt o1 active" id="opt-1">
+        <div class="o1-top sb">
+          <span class="spec" style="top:8px; left:220px;">Header · h:44px · L1 flat</span>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <button class="power-icon-btn js-pwr" title="Click to toggle overlay On / Off"></button>
+            <strong>Cat Cursor</strong>
+          </div>
+          <div class="seg js-acts-short"></div>
+          <div class="wc"><button>—</button><button>▢</button><button>✕</button></div>
+        </div>
+
+        <div class="o1-grid">
+          <div class="bento bento-stage sb">
+            <span class="spec" style="bottom:8px; left:10px;">Stage Tile · r:12px · p:20px · L1</span>
+            <div style="width:100%; display:flex; justify-content:space-between; align-items:flex-start;">
+              <div>
+                <div style="font-size:20px; font-weight:700;" class="js-name">Midnight</div>
+                <div style="font-size:12px; color:var(--t3);">Drag to turn · Click to pet</div>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button class="btn sq js-prev">‹</button>
+                <button class="btn sq js-next">›</button>
+                <button class="btn sq js-rand">🎲</button>
+              </div>
+            </div>
+            <div class="js-cat"></div>
+            <div style="font-size:11px; color:var(--t3); font-family:var(--font-mono);">Ctrl+Alt+Shift+C · Overlay active</div>
+          </div>
+
+          <div class="bento sb">
+            <span class="spec" style="top:8px; right:10px;">Editor Tile · r:12px · L2</span>
+            <div style="height:48px; padding:0 16px; border-bottom:1px solid var(--b1); display:flex; align-items:center; justify-content:space-between;">
+              <div class="seg js-mode-3"></div>
+              <button class="btn">Duplicate</button>
+            </div>
+            <div style="flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:16px;" class="js-editor-compact"></div>
+          </div>
+
+          <div class="bento bento-roster sb">
+            <span class="spec" style="top:4px; right:10px;">Roster Tile · h:104px · gap:10px</span>
+            <div class="js-bento-roster" style="display:flex; gap:10px; align-items:center;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           OPTION 2: CANVAS FIRST + SLIDE-OUT SHEET
+           ================================================================= -->
+      <div class="opt o2" id="opt-2">
+        <div class="o2-bar sb">
+          <span class="spec" style="top:10px; left:200px;">Overlay Header · h:48px · transparent on L0</span>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <button class="power-icon-btn js-pwr" title="Click to toggle overlay On / Off"></button>
+            <strong>Cat Cursor</strong>
+          </div>
+          <div class="seg js-o2-nav"></div>
+          <div class="wc"><button>—</button><button>▢</button><button>✕</button></div>
+        </div>
+
+        <div class="o2-canvas shifted sb" id="o2-canvas">
+          <span class="spec" style="top:12px; left:20px;">Full Canvas · L0 flat · click active tab to hide sheet</span>
+          <div class="js-cat-lg"></div>
+        </div>
+
+        <div class="o2-sheet sb" id="o2-sheet">
+          <span class="spec" style="bottom:8px; right:10px;">Inset Sheet · w:364px · inset:16px · r:12px</span>
+          <div class="o2-sheet-head">
+            <strong class="js-o2-title">Style</strong>
+            <button class="btn" id="o2-close">✕ Hide</button>
+          </div>
+          <div class="o2-sheet-body js-o2-body"></div>
+        </div>
+
+        <div class="o2-bottom">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <strong style="font-size:15px;" class="js-name">Midnight</strong>
+            <button class="btn sq js-prev">‹</button>
+            <button class="btn sq js-next">›</button>
+          </div>
+          <div class="seg js-acts-short"></div>
+          <div style="font-size:11px; color:var(--t3);">Ctrl+Alt+Shift+C</div>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           OPTION 3: CENTERED UTILITY (860PX SPINE)
+           ================================================================= -->
+      <div class="opt o3" id="opt-3">
+        <div class="o3-top sb">
+          <span class="spec" style="top:8px; left:220px;">Minimal Bar · h:40px</span>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <button class="power-icon-btn js-pwr" title="Click to toggle overlay On / Off"></button>
+            <strong>Cat Cursor</strong>
+          </div>
+          <div class="wc"><button>—</button><button>▢</button><button>✕</button></div>
+        </div>
+
+        <div class="o3-scroll">
+          <div class="o3-spine">
+            <div class="o3-hero sb">
+              <span class="spec" style="top:8px; right:10px;">Centered Hero · max-w:860px · h:210px · L2</span>
+              <div style="width:170px; height:170px; border-radius:10px; background:var(--l0); border:1px solid var(--b1); display:grid; place-items:center; flex-shrink:0;" class="js-cat-sm"></div>
+              <div style="flex:1; display:flex; flex-direction:column; gap:12px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <div>
+                    <div style="font-size:22px; font-weight:700;" class="js-name">Midnight</div>
+                    <div style="font-size:12px; color:var(--t3);">Classic companion · Drag preview to turn</div>
+                  </div>
+                  <div style="display:flex; gap:8px;">
+                    <button class="btn sq js-prev">‹</button>
+                    <button class="btn sq js-next">›</button>
+                    <button class="btn js-rand">🎲 Surprise</button>
+                  </div>
+                </div>
+                <div class="seg js-acts-short" style="align-self:flex-start;"></div>
+              </div>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div class="seg js-mode-4"></div>
+              <div style="font-size:11px; color:var(--t3); font-family:var(--font-mono);">Overlay active · Ctrl+Alt+Shift+C</div>
+            </div>
+
+            <div class="o3-panel sb">
+              <span class="spec" style="top:8px; right:10px;">Content Card · max-w:860px · p:24px · L2</span>
+              <div class="js-o3-body" style="display:flex; flex-direction:column; gap:18px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           OPTION 4: SWISS HAIRLINE GRID
+           ================================================================= -->
+      <div class="opt o4" id="opt-4">
+        <div class="o4-bar sb">
+          <span class="spec" style="top:8px; left:220px;">Swiss Bar · h:44px · 0 radius · 1px grid</span>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <button class="power-icon-btn js-pwr" title="Click to toggle overlay On / Off"></button>
+            <span style="font-family:var(--font-mono); font-weight:700; letter-spacing:0.06em;">CAT CURSOR</span>
+          </div>
+          <div style="display:flex; gap:16px;" class="js-o4-tabs"></div>
+          <div class="wc"><button>—</button><button>▢</button><button>✕</button></div>
+        </div>
+
+        <div class="o4-ticker sb">
+          <span class="spec" style="top:4px; right:10px;">Quick Ticker · h:52px · 1-click switch</span>
+          <div class="js-o4-ticker" style="display:flex; gap:6px;"></div>
+        </div>
+
+        <div class="o4-split">
+          <div class="o4-left sb">
+            <span class="spec" style="top:10px; left:10px;">Left Stage · w:42% · L0 flat</span>
+            <div class="o4-stage"><div class="js-cat"></div></div>
+            <div class="o4-acts js-o4-acts"></div>
+          </div>
+          <div class="o4-right sb">
+            <span class="spec" style="top:10px; right:10px;">Property Table · w:58% · 148px label col</span>
+            <div class="js-o4-table"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           OPTION 5: NATIVE MASTER-DETAIL
+           ================================================================= -->
+      <div class="opt o5" id="opt-5">
+        <div class="o5-side sb">
+          <span class="spec" style="bottom:50px; left:8px;">List Sidebar · w:248px · rows h:40px · L1</span>
+          <div class="o5-side-top">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <button class="power-icon-btn js-pwr" title="Click to toggle overlay On / Off"></button>
+              <strong>Cat Cursor</strong>
+            </div>
+          </div>
+          <div class="o5-list js-o5-list"></div>
+          <div class="o5-side-foot">
+            <button class="btn js-rand">🎲 Surprise</button>
+            <button class="btn">+ Copy</button>
+          </div>
+        </div>
+
+        <div class="o5-main sb">
+          <span class="spec" style="top:54px; right:16px;">Detail Pane · flex:1 · Preview OR Editor</span>
+          <div class="o5-head">
+            <div style="display:flex; align-items:center; gap:12px;">
+              <strong style="font-size:15px;" class="js-name">Midnight</strong>
+              <div class="seg js-o5-modes"></div>
+            </div>
+            <div class="wc"><button>—</button><button>▢</button><button>✕</button></div>
+          </div>
+          <div class="o5-body js-o5-body"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+  const COMPS = [
+    { id: "midnight", name: "Midnight", tag: "Classic", fur: "#0A0A0D", eye: "#E5B437", out: "#FAFAFA", accent: "#E5B437" },
+    { id: "marmalade", name: "Marmalade", tag: "Classic", fur: "#E27D32", eye: "#3DD68C", out: "#1C1410", accent: "#E27D32" },
+    { id: "tuxedo", name: "Tuxedo", tag: "Classic", fur: "#181A20", eye: "#6EE7B7", out: "#FAFAFA", accent: "#34D399" },
+    { id: "calico", name: "Calico", tag: "Classic", fur: "#F5EFE6", eye: "#D97706", out: "#272320", accent: "#D97706" },
+    { id: "siamese", name: "Siamese", tag: "Classic", fur: "#E8D8C3", eye: "#38BDF8", out: "#3A2D25", accent: "#38BDF8" },
+    { id: "smoke", name: "Smoke", tag: "Classic", fur: "#6E7685", eye: "#FACC15", out: "#181B22", accent: "#EAB308" },
+    { id: "fox", name: "Fox", tag: "Classic", fur: "#D95D24", eye: "#FDE047", out: "#231712", accent: "#EA580C" },
+    { id: "bunny", name: "Bunny", tag: "Classic", fur: "#F3F0EC", eye: "#E85D75", out: "#2B2826", accent: "#E85D75" },
+    { id: "voltpaw", name: "Voltpaw", tag: "Hero ⚡", fur: "#4B2A9B", eye: "#38BDF8", out: "#FACC15", accent: "#8B5CF6" },
+    { id: "emberfox", name: "Emberfox", tag: "Hero ⚡", fur: "#C2410C", eye: "#FDE047", out: "#F97316", accent: "#F97316" },
+    { id: "frostbun", name: "Frostbun", tag: "Hero ⚡", fur: "#E0F2FE", eye: "#0284C7", out: "#38BDF8", accent: "#0EA5E9" }
+  ];
+
+  let dynamicCatAccent = true;
+
+  // Contrast-clamped dynamic accent helper: converts hex -> HSL and clamps
+  // lightness so every companion accent stays legible on both Dark & Light flat surfaces.
+  function hexToHsl(hex) {
+    const h = hex.replace("#", "");
+    const r = parseInt(h.slice(0, 2), 16) / 255;
+    const g = parseInt(h.slice(2, 4), 16) / 255;
+    const b = parseInt(h.slice(4, 6), 16) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let hue = 0, sat = 0, l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) hue = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) hue = (b - r) / d + 2;
+      else hue = (r - g) / d + 4;
+      hue *= 60;
+    }
+    return [Math.round(hue), Math.round(sat * 100), Math.round(l * 100)];
+  }
+
+  function applyDynamicAccent(comp) {
+    const root = document.documentElement;
+    if (!dynamicCatAccent) {
+      root.style.removeProperty("--acc");
+      root.style.removeProperty("--acc-bg");
+      return;
+    }
+    const isLight = root.dataset.palette === "daylight";
+    const [h, s] = hexToHsl(comp.accent);
+    const clampedSat = Math.max(48, Math.min(82, s));
+    const fgL = isLight ? 40 : 62;
+    const bgL = isLight ? 93 : 16;
+    const bgSat = isLight ? Math.min(70, clampedSat) : Math.min(42, clampedSat);
+    root.style.setProperty("--acc", `hsl(${h} ${clampedSat}% ${fgL}%)`);
+    root.style.setProperty("--acc-bg", `hsl(${h} ${bgSat}% ${bgL}%)`);
+  }
+
+  const ACTS = ["Walk", "Run", "Sit", "Sleep", "Talk", "Play"];
+  const SUBS = {
+    "1": `<div><strong>1 · Bento Studio:</strong> Modular flat tiles on a <code>12px</code> gutter grid. Stage + Focused Editor side by side, full-width horizontal companion cards below.</div>`,
+    "2": `<div><strong>2 · Canvas + Slide-Out Sheet:</strong> Pure stage fills 100% of the window. Open/close a clean <code>364px</code> inset card sheet only when editing.</div>`,
+    "3": `<div><strong>3 · Centered Utility (860px Spine):</strong> Never stretches awkwardly on wide monitors. Clean <code>210px</code> hero preview card stacked over a crisp centered editor.</div>`,
+    "4": `<div><strong>4 · Swiss Hairline Grid:</strong> Architectural zero-card flatness. <code>52px</code> top companion ticker + <code>42/58</code> split with a clean <code>148px</code> label/control property table.</div>`,
+    "5": `<div><strong>5 · Native Master-Detail:</strong> Classic <code>248px</code> clean list sidebar (<code>40px</code> rows, easy to read) + focused detail pane that switches cleanly between Preview &amp; Edit.</div>`
+  };
+
+  let curId = "midnight";
+  let overlayOn = true;
+  let curAct = "Walk";
+  let curTab3 = "style";      // style | shape | cursor
+  let curTab4 = "style";      // companions | style | shape | cursor
+  let o2Sheet = "style";      // null | companions | style | shape | cursor
+  let o5Mode = "preview";     // preview | style | shape | cursor
+
+  function catSvg(c, sz) {
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 120 120" fill="none">
+      <path d="M84 74 C98 62, 100 32, 92 22 C88 18, 84 24, 86 38 C87 52, 82 62, 76 68" fill="${c.fur}" stroke="${c.out}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="34" y="58" width="46" height="40" rx="18" fill="${c.fur}" stroke="${c.out}" stroke-width="4.5"/>
+      <path d="M34 46 L30 22 L50 36 Z" fill="${c.fur}" stroke="${c.out}" stroke-width="4.5" stroke-linejoin="round"/>
+      <path d="M74 46 L78 22 L58 36 Z" fill="${c.fur}" stroke="${c.out}" stroke-width="4.5" stroke-linejoin="round"/>
+      <ellipse cx="54" cy="50" rx="24" ry="20" fill="${c.fur}" stroke="${c.out}" stroke-width="4.5"/>
+      <circle cx="45" cy="51" r="4.5" fill="${c.eye}"/><circle cx="62" cy="51" r="4.5" fill="${c.eye}"/>
+      <circle cx="45" cy="51" r="2" fill="#0B0D11"/><circle cx="62" cy="51" r="2" fill="#0B0D11"/>
+    </svg>`;
+  }
+
+  function avSvg(c, sz = 28) {
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 48 48" fill="none" style="flex-shrink:0;">
+      <path d="M12 22 L10 9 L21 17 Z" fill="${c.fur}" stroke="${c.out}" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M36 22 L38 9 L27 17 Z" fill="${c.fur}" stroke="${c.out}" stroke-width="2.5" stroke-linejoin="round"/>
+      <circle cx="24" cy="27" r="14" fill="${c.fur}" stroke="${c.out}" stroke-width="2.5"/>
+      <circle cx="19" cy="27" r="2.6" fill="${c.eye}"/><circle cx="29" cy="27" r="2.6" fill="${c.eye}"/>
+    </svg>`;
+  }
+
+  function editorBlocks(c, mode) {
+    if (mode === "companions") {
+      return `<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px;">
+        ${COMPS.map(x => `<div class="bento-tile ${x.id===curId?'sel':''}" style="height:56px; min-width:0;" data-id="${x.id}">
+          ${avSvg(x, 28)}<div><div style="font-weight:600; font-size:12px;">${x.name}</div><div style="font-size:11px; color:var(--t3);">${x.tag}</div></div>
+        </div>`).join("")}
+      </div>`;
+    }
+    if (mode === "style") {
+      return `
+        <div><div class="cap">Identity</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field"><span>${c.name}</span><span style="color:var(--t3)">Name</span></div>
+            <div class="field"><span>MEOW!</span><span style="color:var(--t3)">Says</span></div>
+          </div>
+        </div>
+        <div><div class="cap">Character</div>
+          <div class="btn-grid-3">
+            <button class="btn active">Cat</button><button class="btn">Fox</button><button class="btn">Bunny</button>
+            <button class="btn">Bear</button><button class="btn">Dog</button><button class="btn">Emoji</button>
+          </div>
+        </div>
+        <div><div class="cap">Pattern</div>
+          <div class="btn-grid-3">
+            <button class="btn active">Solid</button><button class="btn">Tabby</button><button class="btn">Tuxedo</button>
+            <button class="btn">Patches</button><button class="btn">Points</button><button class="btn">Hero suit</button>
+          </div>
+        </div>
+        <div><div class="cap">Coat Colours</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="sw"><span class="sw-c" style="background:${c.fur}"></span>Main coat</div>
+            <div class="sw"><span class="sw-c" style="background:#2A2A2A"></span>Second coat</div>
+            <div class="sw"><span class="sw-c" style="background:${c.eye}"></span>Eyes</div>
+            <div class="sw"><span class="sw-c" style="background:${c.out}"></span>Outline</div>
+          </div>
+        </div>`;
+    }
+    if (mode === "shape") {
+      return `
+        <div class="sl"><div class="sl-h"><span>Body size</span><b>100%</b></div><div class="sl-t"><div class="sl-f" style="width:55%"></div></div></div>
+        <div class="sl"><div class="sl-h"><span>Head size</span><b>100%</b></div><div class="sl-t"><div class="sl-f" style="width:50%"></div></div></div>
+        <div class="sl"><div class="sl-h"><span>Ear length</span><b>105%</b></div><div class="sl-t"><div class="sl-f" style="width:64%"></div></div></div>
+        <div class="sl"><div class="sl-h"><span>Tail length</span><b>110%</b></div><div class="sl-t"><div class="sl-f" style="width:72%"></div></div></div>
+        <div class="sl"><div class="sl-h"><span>Outline width</span><b>3 px</b></div><div class="sl-t"><div class="sl-f" style="width:40%"></div></div></div>`;
+    }
+    return `
+      <div class="sl"><div class="sl-h"><span>Cursor scale</span><b>100%</b></div><div class="sl-t"><div class="sl-f" style="width:50%"></div></div></div>
+      <div class="sl"><div class="sl-h"><span>Opacity</span><b>100%</b></div><div class="sl-t"><div class="sl-f" style="width:100%"></div></div></div>
+      <div class="tog-row"><span>Sound effects</span><div class="tog on"><i></i></div></div>
+      <div class="tog-row"><span>Start with Windows</span><div class="tog on"><i></i></div></div>`;
+  }
+
+  function render() {
+    const idx = Math.max(0, COMPS.findIndex(x => x.id === curId));
+    const c = COMPS[idx];
+    applyDynamicAccent(c);
+
+    document.querySelectorAll(".js-name").forEach(e => e.textContent = c.name);
+    document.querySelectorAll(".js-pwr").forEach(btn => {
+      btn.classList.toggle("is-off", !overlayOn);
+      btn.innerHTML = `${avSvg(c, 22)}<span class="pwr-dot"></span>`;
+      btn.title = overlayOn ? "Overlay ON — Click to turn off (Ctrl+Alt+Shift+C)" : "Overlay OFF — Click to turn on (Ctrl+Alt+Shift+C)";
+      btn.onclick = () => { overlayOn = !overlayOn; render(); };
+    });
+    document.querySelectorAll(".js-cat").forEach(e => e.innerHTML = catSvg(c, 210));
+    document.querySelectorAll(".js-cat-lg").forEach(e => e.innerHTML = catSvg(c, 270));
+    document.querySelectorAll(".js-cat-sm").forEach(e => e.innerHTML = catSvg(c, 140));
+
+    document.querySelectorAll(".js-acts-short").forEach(e => {
+      e.innerHTML = ACTS.map(a => `<button class="${a===curAct?'active':''}" data-act="${a}">${a}</button>`).join("");
+    });
+
+    // Option 1: Bento
+    document.querySelector(".js-mode-3").innerHTML = ["style","shape","cursor"].map(m =>
+      `<button class="${m===curTab3?'active':''}" data-m3="${m}">${m[0].toUpperCase()+m.slice(1)}</button>`
+    ).join("");
+    document.querySelector(".js-editor-compact").innerHTML = editorBlocks(c, curTab3);
+    document.querySelector(".js-bento-roster").innerHTML = COMPS.map(x => `
+      <div class="bento-tile ${x.id===curId?'sel':''}" data-id="${x.id}">
+        ${avSvg(x, 34)}
+        <div><div style="font-weight:600; font-size:12px;">${x.name}</div><div style="font-size:11px; color:var(--t3);">${x.tag}</div></div>
+      </div>`).join("");
+
+    // Option 2: Canvas + Sheet
+    document.querySelector(".js-o2-nav").innerHTML = ["companions","style","shape","cursor"].map(m =>
+      `<button class="${m===o2Sheet?'active':''}" data-o2="${m}">${m[0].toUpperCase()+m.slice(1)}</button>`
+    ).join("");
+    const sheet = document.getElementById("o2-sheet");
+    const canvas = document.getElementById("o2-canvas");
+    if (o2Sheet) {
+      sheet.classList.remove("hidden");
+      canvas.classList.add("shifted");
+      document.querySelector(".js-o2-title").textContent = o2Sheet[0].toUpperCase() + o2Sheet.slice(1);
+      document.querySelector(".js-o2-body").innerHTML = editorBlocks(c, o2Sheet);
+    } else {
+      sheet.classList.add("hidden");
+      canvas.classList.remove("shifted");
+    }
+
+    // Option 3: Centered Utility
+    document.querySelector(".js-mode-4").innerHTML = ["companions","style","shape","cursor"].map(m =>
+      `<button class="${m===curTab4?'active':''}" data-m4="${m}">${m[0].toUpperCase()+m.slice(1)}</button>`
+    ).join("");
+    document.querySelector(".js-o3-body").innerHTML = editorBlocks(c, curTab4);
+
+    // Option 4: Swiss Hairline
+    document.querySelector(".js-o4-tabs").innerHTML = ["style","shape","cursor"].map(m =>
+      `<button class="btn ${m===curTab3?'active':''}" style="border-radius:0; min-width:80px; font-family:var(--font-mono); font-size:11px; text-transform:uppercase;" data-m3="${m}">${m}</button>`
+    ).join("");
+    document.querySelector(".js-o4-ticker").innerHTML = COMPS.map(x => `
+      <button class="o4-pill ${x.id===curId?'sel':''}" data-id="${x.id}">${avSvg(x, 18)}<span>${x.name}</span></button>
+    `).join("");
+    document.querySelector(".js-o4-acts").innerHTML = ACTS.map(a =>
+      `<button class="${a===curAct?'active':''}" data-act="${a}">${a}</button>`
+    ).join("");
+    document.querySelector(".js-o4-table").innerHTML = curTab3 === "style" ? `
+      <div class="o4-row"><div class="o4-k">Name</div><div class="field" style="border-radius:0;"><span>${c.name}</span><span style="color:var(--t3)">EDIT</span></div></div>
+      <div class="o4-row"><div class="o4-k">Voice</div><div class="field" style="border-radius:0;"><span>MEOW!</span><span style="color:var(--t3)">PLAY</span></div></div>
+      <div class="o4-row"><div class="o4-k">Character</div><div class="btn-grid-3"><button class="btn active" style="border-radius:0;">Cat</button><button class="btn" style="border-radius:0;">Fox</button><button class="btn" style="border-radius:0;">Bunny</button><button class="btn" style="border-radius:0;">Bear</button><button class="btn" style="border-radius:0;">Dog</button><button class="btn" style="border-radius:0;">Emoji</button></div></div>
+      <div class="o4-row"><div class="o4-k">Pattern</div><div class="btn-grid-3"><button class="btn active" style="border-radius:0;">Solid</button><button class="btn" style="border-radius:0;">Tabby</button><button class="btn" style="border-radius:0;">Tuxedo</button><button class="btn" style="border-radius:0;">Patches</button><button class="btn" style="border-radius:0;">Points</button><button class="btn" style="border-radius:0;">Hero</button></div></div>
+      <div class="o4-row"><div class="o4-k">Colours</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;"><div class="sw" style="border-radius:0;"><span class="sw-c" style="background:${c.fur}"></span>Main</div><div class="sw" style="border-radius:0;"><span class="sw-c" style="background:${c.eye}"></span>Eyes</div><div class="sw" style="border-radius:0;"><span class="sw-c" style="background:${c.out}"></span>Outline</div><div class="sw" style="border-radius:0;"><span class="sw-c" style="background:#2A2A2A"></span>Second</div></div></div>
+    ` : `<div style="padding:24px; display:flex; flex-direction:column; gap:18px;">${editorBlocks(c, curTab3)}</div>`;
+
+    // Option 5: Master-Detail
+    document.querySelector(".js-o5-list").innerHTML = COMPS.map(x => `
+      <div class="o5-item ${x.id===curId?'sel':''}" data-id="${x.id}">
+        <div style="display:flex; align-items:center; gap:10px;">${avSvg(x, 24)}<span style="font-weight:${x.id===curId?600:500};">${x.name}</span></div>
+        <span style="font-size:11px; color:var(--t3);">${x.tag}</span>
+      </div>`).join("");
+    document.querySelector(".js-o5-modes").innerHTML = ["preview","style","shape","cursor"].map(m =>
+      `<button class="${m===o5Mode?'active':''}" data-o5="${m}">${m[0].toUpperCase()+m.slice(1)}</button>`
+    ).join("");
+    document.querySelector(".js-o5-body").innerHTML = o5Mode === "preview" ? `
+      <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:24px; padding:24px;">
+        ${catSvg(c, 250)}
+        <div class="seg">${ACTS.map(a => `<button class="${a===curAct?'active':''}" data-act="${a}">${a}</button>`).join("")}</div>
+      </div>
+    ` : `
+      <div style="padding:24px 32px; max-width:680px; display:flex; flex-direction:column; gap:20px;">
+        <div style="display:flex; align-items:center; gap:16px; padding:12px 16px; background:var(--l1); border:1px solid var(--b1); border-radius:8px;">
+          ${avSvg(c, 42)}
+          <div><div style="font-weight:700;">${c.name}</div><div style="font-size:12px; color:var(--t3);">Live preview updates automatically</div></div>
+        </div>
+        ${editorBlocks(c, o5Mode)}
+      </div>`;
+
+    // Bind clicks
+    document.querySelectorAll("[data-id]").forEach(el => el.onclick = () => { curId = el.dataset.id; render(); });
+    document.querySelectorAll("[data-act]").forEach(el => el.onclick = () => { curAct = el.dataset.act; render(); });
+    document.querySelectorAll("[data-m3]").forEach(el => el.onclick = () => { curTab3 = el.dataset.m3; render(); });
+    document.querySelectorAll("[data-m4]").forEach(el => el.onclick = () => { curTab4 = el.dataset.m4; render(); });
+    document.querySelectorAll("[data-o2]").forEach(el => el.onclick = () => {
+      o2Sheet = (o2Sheet === el.dataset.o2) ? null : el.dataset.o2;
+      render();
+    });
+    document.querySelectorAll("[data-o5]").forEach(el => el.onclick = () => { o5Mode = el.dataset.o5; render(); });
+    document.querySelectorAll(".js-prev").forEach(b => b.onclick = () => { curId = COMPS[(idx - 1 + COMPS.length) % COMPS.length].id; render(); });
+    document.querySelectorAll(".js-next").forEach(b => b.onclick = () => { curId = COMPS[(idx + 1) % COMPS.length].id; render(); });
+    document.querySelectorAll(".js-rand").forEach(b => b.onclick = () => { curId = COMPS[Math.floor(Math.random() * COMPS.length)].id; render(); });
+  }
+
+  document.getElementById("o2-close").onclick = () => { o2Sheet = null; render(); };
+
+  document.querySelectorAll("[data-o]").forEach(btn => {
+    btn.onclick = () => {
+      const o = btn.dataset.o;
+      document.querySelectorAll("[data-o]").forEach(b => b.classList.toggle("active", b === btn));
+      document.querySelectorAll(".opt").forEach(el => el.classList.toggle("active", el.id === `opt-${o}`));
+      document.getElementById("meta-desc-text").innerHTML = SUBS[o];
+    };
+  });
+
+  document.querySelectorAll("[data-sel]").forEach(btn => {
+    btn.onclick = () => {
+      const sel = btn.dataset.sel;
+      document.documentElement.dataset.sel = sel;
+      document.querySelectorAll("[data-sel]").forEach(b => b.classList.toggle("active", b === btn));
+    };
+  });
+
+  document.querySelectorAll("[data-pal]").forEach(btn => {
+    btn.onclick = () => {
+      const pal = btn.dataset.pal;
+      document.documentElement.dataset.palette = pal;
+      document.querySelectorAll("[data-pal]").forEach(b => b.classList.toggle("active", b === btn));
+      render();
+    };
+  });
+
+  document.getElementById("btn-cat-acc").onclick = (e) => {
+    dynamicCatAccent = !dynamicCatAccent;
+    e.currentTarget.classList.toggle("active", dynamicCatAccent);
+    e.currentTarget.textContent = `Cat Accent: ${dynamicCatAccent ? "On" : "Off"}`;
+    render();
+  };
+
+  document.getElementById("btn-specs").onclick = (e) => {
+    document.body.classList.toggle("specs");
+    e.currentTarget.classList.toggle("active");
+  };
+
+  render();
+</script>
+</body>
+</html>

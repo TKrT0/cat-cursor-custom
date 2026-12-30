@@ -1,4 +1,4 @@
-use crate::avatar::make_gpui_avatar;
+use crate::avatar::{make_gpui_avatar, make_gpui_avatar_gray};
 use crate::config::{
     is_autostart_enabled, save_custom_styles, save_settings, set_autostart_enabled, AppSettings,
 };
@@ -7,8 +7,8 @@ use crate::platform::{PlatformBridge, TrayCommand, TrayController, TraySnapshot}
 use crate::sound::SoundEngine;
 use crate::stage_gl::StageRenderer;
 use crate::theme::{
-    format_hex, hex_to_hsla_alpha, hex_to_rgba, hsv_to_rgb, hsv_to_rgba, normalize_hex_input,
-    parse_rgb, rgb_to_hsv, Theme, CURATED_COLORS, CURATED_EMOJIS,
+    format_hex, hex_to_rgba, hsv_to_rgb, hsv_to_rgba, normalize_hex_input, parse_rgb, rgb_to_hsv,
+    Theme, CURATED_COLORS, CURATED_EMOJIS,
 };
 use catcursor_core::json::style_to_json;
 use catcursor_core::math::Rng;
@@ -718,7 +718,9 @@ pub struct CatStudioView {
     last_stage_tick: Instant,
     synced_revision: u64,
     avatars: HashMap<String, Arc<RenderImage>>,
+    avatars_gray: HashMap<String, Arc<RenderImage>>,
     active_tab: usize,
+    active_act: u32,
     gallery_filter: usize,
     active_color_field: Option<&'static str>,
     picker_hsv: (f32, f32, f32),
@@ -765,7 +767,9 @@ impl CatStudioView {
             last_stage_tick: now,
             synced_revision: rev,
             avatars: HashMap::new(),
+            avatars_gray: HashMap::new(),
             active_tab: 0,
+            active_act: 1,
             gallery_filter: 0,
             active_color_field: None,
             picker_hsv: (350.0, 0.6, 0.9),
@@ -791,9 +795,14 @@ impl CatStudioView {
         for (_, old) in self.avatars.drain() {
             self.pending_drop_images.push(old);
         }
+        for (_, old) in self.avatars_gray.drain() {
+            self.pending_drop_images.push(old);
+        }
         let st = self.shared.lock().unwrap();
         for s in st.builtins.iter().chain(st.customs.iter()) {
             self.avatars.insert(s.id.clone(), make_gpui_avatar(s, 72));
+            self.avatars_gray
+                .insert(s.id.clone(), make_gpui_avatar_gray(s, 72));
         }
     }
 
@@ -1431,13 +1440,13 @@ impl CatStudioView {
             .get(id)
             .copied()
             .unwrap_or(if checked { 1.0 } else { 0.0 });
-        let thumb_ml = 14.0 * anim;
+        let thumb_ml = 16.0 * anim;
 
         div()
             .id(id)
-            .min_h(px(30.0))
-            .px(px(6.0))
-            .mx(px(-6.0))
+            .h(px(32.0))
+            .px(px(8.0))
+            .mx(px(-8.0))
             .rounded(px(6.0))
             .hover(move |st| st.bg(t.bg_hover))
             .flex()
@@ -1458,9 +1467,9 @@ impl CatStudioView {
             )
             .child(
                 div()
-                    .w(px(32.0))
-                    .h(px(18.0))
-                    .rounded(px(9.0))
+                    .w(px(36.0))
+                    .h(px(20.0))
+                    .rounded(px(10.0))
                     .bg(if checked { t.accent } else { t.border_strong })
                     .p(px(2.0))
                     .flex()
@@ -1468,8 +1477,8 @@ impl CatStudioView {
                     .flex_shrink_0()
                     .child(
                         div()
-                            .size(px(14.0))
-                            .rounded(px(7.0))
+                            .size(px(16.0))
+                            .rounded(px(8.0))
                             .bg(rgb(0xFFFFFF))
                             .ml(px(thumb_ml)),
                     ),
@@ -1666,79 +1675,71 @@ impl CatStudioView {
         let initial_for_click = display_val;
 
         div()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
+            .id(id)
             .flex_1()
+            .h(px(32.0))
+            .px(px(12.0))
+            .rounded(px(6.0))
+            .bg(if editing { t.bg_canvas } else { t.bg_control })
+            .border_1()
+            .border_color(if editing {
+                t.accent
+            } else {
+                t.border_hairline
+            })
+            .hover(move |st| {
+                if editing {
+                    st
+                } else {
+                    st.border_color(t.border_strong)
+                }
+            })
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0))
+            .cursor(CursorStyle::IBeam)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.focus_handle);
+                    if this.active_text != Some(field) {
+                        this.commit_text_edit(cx);
+                        this.begin_text_edit(field, initial_for_click.clone(), cx);
+                    }
+                }),
+            )
             .child(
                 div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.text_muted)
-                    .child(label),
-            )
-            .child(
-                div()
-                    .id(id)
-                    .h(px(30.0))
-                    .px(px(9.0))
-                    .rounded(px(6.0))
-                    .bg(if editing { t.bg_canvas } else { t.bg_control })
-                    .border_1()
-                    .border_color(if editing {
-                        t.accent
+                    .text_color(if is_empty && !editing {
+                        t.text_muted
                     } else {
-                        t.border_hairline
+                        t.text_primary
                     })
-                    .hover(move |st| {
-                        if editing {
-                            st
-                        } else {
-                            st.border_color(t.border_strong)
-                        }
-                    })
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(6.0))
-                    .cursor(CursorStyle::IBeam)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            window.focus(&this.focus_handle);
-                            if this.active_text != Some(field) {
-                                this.commit_text_edit(cx);
-                                this.begin_text_edit(field, initial_for_click.clone(), cx);
-                            }
-                        }),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if is_empty && !editing {
-                                t.text_muted
-                            } else {
-                                t.text_primary
-                            })
-                            .child(if editing {
-                                format!("{shown}▏")
-                            } else if is_empty {
-                                ph
-                            } else {
-                                shown
-                            }),
-                    )
                     .child(if editing {
-                        icon("icons/check.svg", 12.0, t.accent).into_any_element()
+                        format!("{shown}▏")
+                    } else if is_empty {
+                        ph
                     } else {
-                        icon("icons/edit.svg", 11.0, t.text_muted).into_any_element()
+                        shown
                     }),
             )
+            .child(if editing {
+                icon("icons/check.svg", 12.0, t.accent).into_any_element()
+            } else {
+                div()
+                    .text_xs()
+                    .text_color(t.text_muted)
+                    .flex_shrink_0()
+                    .child(label)
+                    .into_any_element()
+            })
     }
 
     fn render_resize_edges(&self, is_maximized: bool) -> impl IntoElement {
@@ -1935,12 +1936,17 @@ impl Render for CatStudioView {
             )
         };
 
-        let t = Theme::of(settings.dark_mode, settings.red_look);
+        let t = Theme::for_style(settings.dark_mode, settings.red_look, &cur_style);
         let brand_avatar = self
             .avatars
             .get(&cur_style.id)
             .cloned()
             .unwrap_or_else(|| make_gpui_avatar(&cur_style, 48));
+        let brand_avatar_gray = self
+            .avatars_gray
+            .get(&cur_style.id)
+            .cloned()
+            .unwrap_or_else(|| make_gpui_avatar_gray(&cur_style, 48));
 
         let active_ok = settings.enabled && kwin_loaded && !kwin_outdated;
         let status_dot_col = if !kwin_loaded {
@@ -1953,47 +1959,114 @@ impl Render for CatStudioView {
             t.text_muted
         };
 
-        // Companion-tinted ambient light color for the Atelier studio backdrop
-        let ambient_hex = if cur_style.power != Power::None {
-            cur_style.accent.as_str()
-        } else if cur_style.animal == Animal::Picture {
-            cur_style.outline.as_str()
-        } else {
-            cur_style.eye.as_str()
+        let cur_gal_idx = gallery
+            .iter()
+            .position(|(id, _, _, _, _)| id == &cur_style.id);
+        let prev_style_id = cur_gal_idx.and_then(|idx| {
+            if gallery.is_empty() {
+                None
+            } else {
+                let p = (idx + gallery.len() - 1) % gallery.len();
+                Some(gallery[p].0.clone())
+            }
+        });
+        let next_style_id = cur_gal_idx.and_then(|idx| {
+            if gallery.is_empty() {
+                None
+            } else {
+                let n = (idx + 1) % gallery.len();
+                Some(gallery[n].0.clone())
+            }
+        });
+
+        let filter_label = match self.gallery_filter {
+            1 => s.filter_classic.clone(),
+            2 => s.filter_heroes.clone(),
+            _ => s.filter_all.clone(),
         };
-        let stage_tint_top = hex_to_hsla_alpha(ambient_hex, if t.dark { 0.13 } else { 0.11 });
-        let stage_tint_clear = hex_to_hsla_alpha(ambient_hex, 0.0);
 
         // =====================================================================
-        // 38px RAZOR-THIN INTEGRATED TITLEBAR
+        // 48px FLAT BENTO HEADER BAR (STRICT 32px CONTROLS / 48px BAR)
         // =====================================================================
         let titlebar = div()
-            .h(px(38.0))
+            .h(px(48.0))
             .w_full()
             .bg(t.bg_chrome)
             .border_b_1()
             .border_color(t.border_hairline)
-            .px(px(12.0))
+            .px(px(16.0))
             .flex()
             .items_center()
             .gap(px(8.0))
             .flex_shrink_0()
+            // App-Icon Power Toggle (colored + green dot when ON, muted gray when OFF)
+            .child(
+                div()
+                    .id("tb-power")
+                    .relative()
+                    .size(px(32.0))
+                    .rounded(px(6.0))
+                    .bg(t.bg_control)
+                    .border_1()
+                    .border_color(t.border_hairline)
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_strong))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .tooltip(make_tooltip(
+                        format!(
+                            "{} (Ctrl+Alt+Shift+C)",
+                            if settings.enabled {
+                                &s.turn_off
+                            } else {
+                                &s.turn_on
+                            }
+                        ),
+                        t,
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.shared
+                            .lock()
+                            .unwrap()
+                            .apply_tray_command(TrayCommand::ToggleEnabled);
+                        cx.notify();
+                    }))
+                    .child(
+                        img(if settings.enabled {
+                            brand_avatar
+                        } else {
+                            brand_avatar_gray
+                        })
+                        .size(px(22.0))
+                        .rounded(px(4.0))
+                        .flex_shrink_0(),
+                    )
+                    .when(settings.enabled, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .right(px(2.0))
+                                .bottom(px(2.0))
+                                .size(px(8.0))
+                                .rounded(px(4.0))
+                                .bg(if active_ok { t.success } else { status_dot_col })
+                                .border_2()
+                                .border_color(t.bg_control),
+                        )
+                    }),
+            )
+            // Draggable app title (leaves 6px top clearance when unmaximized for Windows HTTOP resize)
             .child({
                 let brand_drag = div()
                     .h_full()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
                     .window_control_area(WindowControlArea::Drag)
                     .child(
-                        img(brand_avatar)
-                            .size(px(18.0))
-                            .rounded(px(4.0))
-                            .flex_shrink_0(),
-                    )
-                    .child(
                         div()
-                            .text_xs()
+                            .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(t.text_primary)
                             .whitespace_nowrap()
@@ -2016,124 +2089,126 @@ impl Render for CatStudioView {
                     .flex_shrink_0()
                     .child(brand_drag)
             })
-            // Live interactive power status pill
+            .child(Self::render_drag_spacer(is_maximized))
+            // Centered segmented action bar (6 primary acts, 32px Edge Bar items)
             .child(
                 div()
-                    .id("tb-power")
-                    .h(px(22.0))
-                    .px(px(8.0))
-                    .rounded(px(11.0))
-                    .bg(if active_ok {
-                        t.success_soft
-                    } else {
-                        t.bg_control
-                    })
+                    .p(px(3.0))
+                    .rounded(px(8.0))
+                    .bg(t.bg_canvas)
                     .border_1()
-                    .border_color(if active_ok {
-                        t.success
-                    } else {
-                        t.border_hairline
-                    })
-                    .hover(move |st| st.border_color(t.accent))
+                    .border_color(t.border_hairline)
                     .flex()
                     .items_center()
-                    .gap(px(5.0))
+                    .gap(px(4.0))
                     .flex_shrink_0()
-                    .cursor_pointer()
-                    .tooltip(make_tooltip(
-                        format!(
-                            "{} (Ctrl+Alt+Shift+C)",
-                            if settings.enabled {
-                                &s.turn_off
-                            } else {
-                                &s.turn_on
-                            }
-                        ),
-                        t,
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.shared
-                            .lock()
-                            .unwrap()
-                            .apply_tray_command(TrayCommand::ToggleEnabled);
-                        cx.notify();
-                    }))
-                    .child(div().size(px(6.0)).rounded(px(3.0)).bg(status_dot_col))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if active_ok {
-                                t.success
-                            } else {
-                                t.text_secondary
-                            })
-                            .whitespace_nowrap()
-                            .child(if settings.enabled {
-                                s.state_on.clone()
-                            } else {
-                                s.state_off.clone()
-                            }),
+                    .children(
+                        [
+                            (s.act_walk.clone(), 1u32, false),
+                            (s.act_run.clone(), 2, false),
+                            (s.act_sit.clone(), 3, false),
+                            (s.act_sleep.clone(), 5, false),
+                            (s.act_talk.clone(), 14, true),
+                            (s.act_play.clone(), 16, false),
+                        ]
+                        .into_iter()
+                        .map(|(lbl, act_id, sfx)| {
+                            let active = self.active_act == act_id;
+                            div()
+                                .id(("act-chip", act_id as usize))
+                                .relative()
+                                .overflow_hidden()
+                                .h(px(32.0))
+                                .min_w(px(64.0))
+                                .px(px(12.0))
+                                .rounded(px(6.0))
+                                .bg(if active { t.bg_hover } else { rgba(0) })
+                                .border_1()
+                                .border_color(if active {
+                                    t.border_hairline
+                                } else {
+                                    rgba(0)
+                                })
+                                .hover(move |st| {
+                                    if active {
+                                        st
+                                    } else {
+                                        st.bg(t.bg_hover)
+                                    }
+                                })
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .text_xs()
+                                .font_weight(if active {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::MEDIUM
+                                })
+                                .text_color(if active {
+                                    t.text_primary
+                                } else {
+                                    t.text_secondary
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.active_act = act_id;
+                                    this.stage.play_act(act_id);
+                                    if sfx {
+                                        let aid = this.stage.last_animal_id;
+                                        this.shared
+                                            .lock()
+                                            .unwrap()
+                                            .sound
+                                            .play_cue(act_id as i32, aid);
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(lbl)
+                                .when(active, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .left(px(6.0))
+                                            .right(px(6.0))
+                                            .bottom_0()
+                                            .h(px(2.0))
+                                            .bg(t.accent),
+                                    )
+                                })
+                        }),
                     ),
             )
-            // Native cross-platform draggable area (left side, leaves 5px top edge for Windows HTTOP resize)
             .child(Self::render_drag_spacer(is_maximized))
-            // Centered Zed-style Command Palette trigger pill
+            // Right toolbar controls (strictly 32px tall)
             .child(
                 div()
                     .id("tb-cmd")
-                    .h(px(24.0))
-                    .w(px(210.0))
-                    .px(px(9.0))
+                    .size(px(32.0))
                     .rounded(px(6.0))
-                    .bg(t.bg_control)
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_hairline))
                     .border_1()
-                    .border_color(t.border_hairline)
-                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_strong))
+                    .border_color(rgba(0))
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .justify_center()
                     .flex_shrink_0()
                     .cursor_pointer()
+                    .tooltip(make_tooltip(format!("{} (Ctrl+K)", s.palette_trigger), t))
                     .on_click(cx.listener(|this, _, window, cx| {
                         window.focus(&this.focus_handle);
                         this.open_palette(cx);
                     }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(icon("icons/search.svg", 11.0, t.text_muted))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(t.text_muted)
-                                    .child(s.palette_trigger.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .px(px(5.0))
-                            .py(px(1.0))
-                            .rounded(px(4.0))
-                            .bg(t.bg_chrome)
-                            .border_1()
-                            .border_color(t.border_hairline)
-                            .text_xs()
-                            .text_color(t.text_muted)
-                            .child("Ctrl K"),
-                    ),
+                    .child(icon("icons/search.svg", 13.0, t.text_secondary)),
             )
-            // Native cross-platform draggable area (right side, leaves 5px top edge for Windows HTTOP resize)
-            .child(Self::render_drag_spacer(is_maximized))
-            // Subtle ghost toolbar tools
             .child(
                 div()
                     .id("tb-yarn")
-                    .size(px(26.0))
+                    .size(px(32.0))
                     .rounded(px(6.0))
-                    .hover(move |st| st.bg(t.bg_hover))
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_hairline))
+                    .border_1()
+                    .border_color(rgba(0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2147,38 +2222,12 @@ impl Render for CatStudioView {
             )
             .child(
                 div()
-                    .id("tb-accent")
-                    .size(px(26.0))
-                    .rounded(px(6.0))
-                    .hover(move |st| st.bg(t.bg_hover))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .tooltip(make_tooltip(s.accent_tooltip.clone(), t))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let mut st = this.shared.lock().unwrap();
-                        st.settings.red_look = !st.settings.red_look;
-                        st.kwin.set_look_red(st.settings.red_look);
-                        st.save();
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .size(px(10.0))
-                            .rounded(px(5.0))
-                            .bg(t.accent)
-                            .border_1()
-                            .border_color(rgba(0xFFFFFF40)),
-                    ),
-            )
-            .child(
-                div()
                     .id("tb-theme")
-                    .size(px(26.0))
+                    .size(px(32.0))
                     .rounded(px(6.0))
-                    .hover(move |st| st.bg(t.bg_hover))
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_hairline))
+                    .border_1()
+                    .border_color(rgba(0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2204,13 +2253,15 @@ impl Render for CatStudioView {
             .child(
                 div()
                     .id("tb-lang")
-                    .h(px(24.0))
-                    .px(px(7.0))
-                    .rounded(px(5.0))
-                    .hover(move |st| st.bg(t.bg_hover))
+                    .h(px(32.0))
+                    .px(px(10.0))
+                    .rounded(px(6.0))
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_hairline))
+                    .border_1()
+                    .border_color(rgba(0))
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(6.0))
                     .flex_shrink_0()
                     .cursor_pointer()
                     .tooltip(make_tooltip(s.lang_tooltip.clone(), t))
@@ -2229,7 +2280,7 @@ impl Render for CatStudioView {
                         st.sync_tray();
                         cx.notify();
                     }))
-                    .child(icon("icons/globe.svg", 12.0, t.text_muted))
+                    .child(icon("icons/globe.svg", 13.0, t.text_muted))
                     .child(
                         div()
                             .text_xs()
@@ -2242,18 +2293,19 @@ impl Render for CatStudioView {
             .child(
                 div()
                     .w(px(1.0))
-                    .h(px(14.0))
+                    .h(px(16.0))
                     .bg(t.border_hairline)
-                    .mx(px(2.0))
                     .flex_shrink_0(),
             )
-            // CSD Window Controls
+            // CSD Window Controls (strictly 32x32px)
             .child({
                 let btn = div()
                     .id("wc-min")
-                    .size(px(24.0))
-                    .rounded(px(5.0))
-                    .hover(move |st| st.bg(t.bg_hover))
+                    .size(px(32.0))
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_color(rgba(0))
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_hairline))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2271,9 +2323,11 @@ impl Render for CatStudioView {
             .child({
                 let btn = div()
                     .id("wc-max")
-                    .size(px(24.0))
-                    .rounded(px(5.0))
-                    .hover(move |st| st.bg(t.bg_hover))
+                    .size(px(32.0))
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_color(rgba(0))
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_hairline))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2302,9 +2356,11 @@ impl Render for CatStudioView {
             .child(
                 div()
                     .id("wc-close")
-                    .size(px(24.0))
-                    .rounded(px(5.0))
-                    .hover(move |st| st.bg(t.danger))
+                    .size(px(32.0))
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_color(rgba(0))
+                    .hover(move |st| st.bg(t.danger).border_color(t.danger))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2321,398 +2377,170 @@ impl Render for CatStudioView {
             );
 
         // =====================================================================
-        // LEFT MAIN CANVAS: FULL-BLEED ATELIER VIEWPORT + BOTTOM FILMSTRIP
+        // BENTO TILE 1 (LEFT): FLAT STAGE CARD (ZERO GRADIENTS, ZERO SHADOW PILL)
         // =====================================================================
         let is_stage_dragging = matches!(self.active_drag, Some(ActiveDrag::Stage { .. }));
         let editing_stage_name = self.active_text == Some(ActiveTextField::StyleName);
         let stage_name_for_click = cur_display.clone();
 
-        let atelier_viewport = div()
-            .id("atelier-stage")
-            .relative()
+        let kwin_status_label = if !kwin_loaded {
+            s.kwin_offline.clone()
+        } else if kwin_outdated {
+            s.kwin_reload.clone()
+        } else {
+            s.kwin_connected.clone()
+        };
+
+        let stage_tile = div()
             .flex_1()
-            .w_full()
-            .bg(linear_gradient(
-                180.0,
-                linear_color_stop(t.bg_canvas, 0.0),
-                linear_color_stop(t.bg_canvas_deep, 1.0),
-            ))
+            .h_full()
+            .min_w(px(0.0))
+            .rounded(px(10.0))
+            .bg(t.bg_chrome)
+            .border_1()
+            .border_color(t.border_hairline)
+            .p(px(16.0))
             .overflow_hidden()
             .flex()
-            .items_center()
-            .justify_center()
-            .cursor(if is_stage_dragging {
-                CursorStyle::ClosedHand
-            } else {
-                CursorStyle::OpenHand
-            })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, _, _| {
-                    let x: f32 = ev.position.x.into();
-                    this.active_drag = Some(ActiveDrag::Stage {
-                        press_x: x,
-                        last_x: x,
-                        moved: false,
-                    });
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|this, _, _, _| {
-                    this.stage.play_act(8);
-                    let aid = this.stage.last_animal_id;
-                    this.shared.lock().unwrap().sound.play_cue(8, aid);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(|this, _, _, _| {
-                    this.stage.play_act(9);
-                    let aid = this.stage.last_animal_id;
-                    this.shared.lock().unwrap().sound.play_cue(9, aid);
-                }),
-            )
-            .on_scroll_wheel(cx.listener(|this, _, _, _| {
-                this.stage.play_act(15);
-                let aid = this.stage.last_animal_id;
-                this.shared.lock().unwrap().sound.play_cue(15, aid);
-            }))
-            // Dynamic companion-tinted atmospheric GPU wash from top
+            .flex_col()
+            .justify_between()
+            // Stage header: editable name + prev/next/surprise 32x32 buttons
             .child(
                 div()
-                    .absolute()
-                    .inset_0()
-                    .bg(linear_gradient(
-                        180.0,
-                        linear_color_stop(stage_tint_top, 0.0),
-                        linear_color_stop(stage_tint_clear, 0.65),
-                    )),
-            )
-            // Soft contact shadow directly under companion's paws
-            .child(
-                div()
-                    .absolute()
-                    .bottom(px(92.0))
-                    .w(px(190.0))
-                    .h(px(22.0))
-                    .rounded(px(11.0))
-                    .bg(if t.dark {
-                        rgba(0x00000055)
-                    } else {
-                        rgba(0x00000016)
-                    })
-                    .shadow(vec![BoxShadow {
-                        color: Hsla {
-                            h: 0.0,
-                            s: 0.0,
-                            l: 0.0,
-                            a: if t.dark { 0.42 } else { 0.14 },
-                        },
-                        offset: point(px(0.0), px(4.0)),
-                        blur_radius: px(22.0),
-                        spread_radius: px(4.0),
-                    }]),
-            )
-            // Large crisp retina 60 FPS companion render
-            .child(
-                img(self.stage_image.clone())
-                    .w(px(390.0))
-                    .h(px(354.0))
-                    .mb(px(36.0))
-                    .object_fit(ObjectFit::Contain),
-            )
-            // Minimal canvas title directly on the studio ground (click to rename inline)
-            .child(
-                div()
-                    .absolute()
-                    .top(px(20.0))
-                    .left(px(24.0))
+                    .w_full()
                     .flex()
-                    .flex_col()
-                    .gap(px(3.0))
+                    .items_start()
+                    .justify_between()
+                    .gap(px(12.0))
+                    .flex_shrink_0()
                     .child(
                         div()
-                            .id("stage-title")
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .id("stage-title")
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .cursor(CursorStyle::IBeam)
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, window, cx| {
+                                            cx.stop_propagation();
+                                            window.focus(&this.focus_handle);
+                                            if this.active_text != Some(ActiveTextField::StyleName)
+                                            {
+                                                this.commit_text_edit(cx);
+                                                this.begin_text_edit(
+                                                    ActiveTextField::StyleName,
+                                                    stage_name_for_click.clone(),
+                                                    cx,
+                                                );
+                                            }
+                                        }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xl()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(t.text_primary)
+                                            .child(if editing_stage_name {
+                                                format!("{}▏", self.text_buf)
+                                            } else {
+                                                cur_display.clone()
+                                            }),
+                                    )
+                                    .when(!editing_stage_name, |d| {
+                                        d.child(icon("icons/edit.svg", 13.0, t.text_muted))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(t.text_muted)
+                                    .child(format!(
+                                        "{} · {}",
+                                        s.stage_turn,
+                                        if is_builtin {
+                                            s.copy_note.clone()
+                                        } else {
+                                            s.rename_hint.clone()
+                                        }
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
                             .flex()
                             .items_center()
                             .gap(px(8.0))
-                            .cursor(CursorStyle::IBeam)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    window.focus(&this.focus_handle);
-                                    if this.active_text != Some(ActiveTextField::StyleName) {
-                                        this.commit_text_edit(cx);
-                                        this.begin_text_edit(
-                                            ActiveTextField::StyleName,
-                                            stage_name_for_click.clone(),
-                                            cx,
-                                        );
-                                    }
-                                }),
-                            )
+                            .flex_shrink_0()
                             .child(
                                 div()
-                                    .text_xl()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(t.text_primary)
-                                    .child(if editing_stage_name {
-                                        format!("{}▏", self.text_buf)
-                                    } else {
-                                        cur_display.clone()
-                                    }),
-                            )
-                            .when(!editing_stage_name, |d| {
-                                d.child(icon("icons/edit.svg", 13.0, t.text_muted))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(t.text_muted)
-                            .child(if is_builtin {
-                                s.copy_note.clone()
-                            } else {
-                                s.rename_hint.clone()
-                            }),
-                    ),
-            )
-            // Quiet interaction hint at top-right (zero card border, zero middle dots)
-            .child(
-                div()
-                    .absolute()
-                    .top(px(22.0))
-                    .right(px(22.0))
-                    .text_xs()
-                    .text_color(t.text_muted)
-                    .child(s.stage_turn.clone()),
-            )
-            // Floating elevated animation dock
-            .child(
-                div()
-                    .absolute()
-                    .bottom(px(18.0))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .p(px(4.0))
-                            .rounded(px(10.0))
-                            .bg(t.bg_dock)
-                            .border_1()
-                            .border_color(t.border_hairline)
-                            .shadow(t.floating_shadow())
-                            .flex()
-                            .gap(px(2.0))
-                            .children(
-                                [
-                                    (s.act_walk.clone(), 1u32, false),
-                                    (s.act_run.clone(), 2, false),
-                                    (s.act_sit.clone(), 3, false),
-                                    (s.act_sleep.clone(), 5, false),
-                                    (s.act_purr.clone(), 12, true),
-                                    (s.act_fall.clone(), 11, true),
-                                    (s.act_talk.clone(), 14, true),
-                                    (s.act_play.clone(), 16, false),
-                                ]
-                                .into_iter()
-                                .map(|(lbl, act_id, sfx)| {
-                                    div()
-                                        .id(("act-chip", act_id as usize))
-                                        .px(px(10.0))
-                                        .h(px(26.0))
-                                        .rounded(px(7.0))
-                                        .hover(move |st| st.bg(t.bg_hover))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .cursor_pointer()
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(t.text_secondary)
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(move |this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                this.stage.play_act(act_id);
-                                                if sfx {
-                                                    let aid = this.stage.last_animal_id;
-                                                    this.shared
-                                                        .lock()
-                                                        .unwrap()
-                                                        .sound
-                                                        .play_cue(act_id as i32, aid);
-                                                }
-                                            }),
-                                        )
-                                        .child(lbl)
-                                }),
-                            ),
-                    ),
-            );
-
-        // =====================================================================
-        // HORIZONTAL WHEEL-SCROLLABLE CHARACTER FILMSTRIP (116px)
-        // =====================================================================
-        let filmstrip = div()
-            .h(px(116.0))
-            .w_full()
-            .bg(t.bg_chrome)
-            .border_t_1()
-            .border_color(t.border_hairline)
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            // Compact filter & roster tools bar
-            .child(
-                div()
-                    .h(px(34.0))
-                    .px(px(12.0))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.0))
-                            .children(
-                                [
-                                    (s.filter_all.clone(), 0usize),
-                                    (s.filter_classic.clone(), 1),
-                                    (s.filter_heroes.clone(), 2),
-                                ]
-                                .into_iter()
-                                .map(|(lbl, idx)| {
-                                    let active = self.gallery_filter == idx;
-                                    div()
-                                        .id(("filter", idx))
-                                        .px(px(9.0))
-                                        .h(px(22.0))
-                                        .rounded(px(5.0))
-                                        .bg(if active { t.bg_control } else { rgba(0) })
-                                        .when(active, |d| {
-                                            d.border_1().border_color(t.border_hairline)
-                                        })
-                                        .hover(move |st| {
-                                            if active { st } else { st.bg(t.bg_hover) }
-                                        })
-                                        .flex()
-                                        .items_center()
-                                        .cursor_pointer()
-                                        .text_xs()
-                                        .font_weight(if active {
-                                            FontWeight::SEMIBOLD
-                                        } else {
-                                            FontWeight::MEDIUM
-                                        })
-                                        .text_color(if active {
-                                            t.text_primary
-                                        } else {
-                                            t.text_muted
-                                        })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.gallery_filter = idx;
-                                            cx.notify();
-                                        }))
-                                        .child(lbl)
-                                }),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.0))
-                            // Inline destructive delete confirmation right where the button lives
-                            .when(self.confirm_delete && !is_builtin, |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(4.0))
-                                        .px(px(6.0))
-                                        .h(px(24.0))
-                                        .rounded(px(6.0))
-                                        .bg(t.danger_soft)
-                                        .border_1()
-                                        .border_color(t.danger)
-                                        .child(
-                                            div()
-                                                .id("btn-del-cancel")
-                                                .px(px(6.0))
-                                                .h(px(18.0))
-                                                .rounded(px(4.0))
-                                                .hover(move |st| st.bg(t.bg_hover))
-                                                .flex()
-                                                .items_center()
-                                                .cursor_pointer()
-                                                .text_xs()
-                                                .text_color(t.text_primary)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.confirm_delete = false;
-                                                    cx.notify();
-                                                }))
-                                                .child(s.cancel.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("btn-del-confirm")
-                                                .px(px(7.0))
-                                                .h(px(18.0))
-                                                .rounded(px(4.0))
-                                                .bg(t.danger)
-                                                .flex()
-                                                .items_center()
-                                                .cursor_pointer()
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(0xFFFFFF))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.confirm_delete = false;
-                                                    let (st_now, rev) = {
-                                                        let mut st = this.shared.lock().unwrap();
-                                                        let cur_id =
-                                                            st.settings.selected_id.clone();
-                                                        if !st.is_builtin(&cur_id) {
-                                                            st.customs.retain(|c| c.id != cur_id);
-                                                            st.settings.selected_id =
-                                                                "midnight".into();
-                                                            st.push_style_to_kwin();
-                                                            st.save();
-                                                            st.sync_tray();
-                                                            st.revision += 1;
-                                                        }
-                                                        (st.current_style(), st.revision)
-                                                    };
-                                                    this.synced_revision = rev;
-                                                    this.stage.set_style(&st_now);
-                                                    this.rebuild_avatars();
-                                                    cx.notify();
-                                                }))
-                                                .child(s.delete_style.clone()),
-                                        ),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .id("btn-surprise")
-                                    .h(px(24.0))
-                                    .px(px(8.0))
+                                    .id("btn-prev-style")
+                                    .size(px(32.0))
                                     .rounded(px(6.0))
                                     .bg(t.bg_control)
                                     .border_1()
                                     .border_color(t.border_hairline)
-                                    .hover(move |st| st.bg(t.bg_hover).border_color(t.accent))
+                                    .hover(move |st| {
+                                        st.bg(t.bg_hover).border_color(t.border_strong)
+                                    })
                                     .flex()
                                     .items_center()
-                                    .gap(px(5.0))
+                                    .justify_center()
                                     .cursor_pointer()
+                                    .text_sm()
+                                    .text_color(t.text_secondary)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(ref pid) = prev_style_id {
+                                            this.select_style_id(pid.clone(), cx);
+                                        }
+                                    }))
+                                    .child("‹"),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-next-style")
+                                    .size(px(32.0))
+                                    .rounded(px(6.0))
+                                    .bg(t.bg_control)
+                                    .border_1()
+                                    .border_color(t.border_hairline)
+                                    .hover(move |st| {
+                                        st.bg(t.bg_hover).border_color(t.border_strong)
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .text_sm()
+                                    .text_color(t.text_secondary)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(ref nid) = next_style_id {
+                                            this.select_style_id(nid.clone(), cx);
+                                        }
+                                    }))
+                                    .child("›"),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-surprise")
+                                    .size(px(32.0))
+                                    .rounded(px(6.0))
+                                    .bg(t.bg_control)
+                                    .border_1()
+                                    .border_color(t.border_hairline)
+                                    .hover(move |st| {
+                                        st.bg(t.bg_hover).border_color(t.border_strong)
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .tooltip(make_tooltip(s.surprise.clone(), t))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.confirm_delete = false;
                                         let (st_now, rev) = {
@@ -2725,242 +2553,138 @@ impl Render for CatStudioView {
                                         this.rebuild_avatars();
                                         cx.notify();
                                     }))
-                                    .child(icon("icons/dice.svg", 12.0, t.accent))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(t.text_primary)
-                                            .child(s.surprise.clone()),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .id("btn-copy")
-                                    .size(px(24.0))
-                                    .rounded(px(6.0))
-                                    .hover(move |st| st.bg(t.bg_hover))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .tooltip(make_tooltip(s.copy_style.clone(), t))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.confirm_delete = false;
-                                        let (st_now, rev) = {
-                                            let mut st = this.shared.lock().unwrap();
-                                            let mut dup = st.current_style();
-                                            let suffix = (st.rng.next_u64() & 0xFFFF_FFFF) as u32;
-                                            let new_id = format!("custom-{suffix:08x}");
-                                            let tpl = st.lang.tr("edit.copyName", "My {name}");
-                                            let base = st.style_display_name(&dup);
-                                            dup.name = tpl.replace("{name}", &base);
-                                            dup.id = new_id.clone();
-                                            st.customs.push(dup);
-                                            st.settings.selected_id = new_id;
-                                            st.push_style_to_kwin();
-                                            st.save();
-                                            st.sync_tray();
-                                            st.revision += 1;
-                                            (st.current_style(), st.revision)
-                                        };
-                                        this.synced_revision = rev;
-                                        this.stage.set_style(&st_now);
-                                        this.rebuild_avatars();
-                                        cx.notify();
-                                    }))
-                                    .child(icon("icons/copy.svg", 12.0, t.text_secondary)),
-                            )
-                            .child(
-                                div()
-                                    .id("btn-del")
-                                    .size(px(24.0))
-                                    .rounded(px(6.0))
-                                    .when(!is_builtin, |d| {
-                                        d.hover(move |st| st.bg(t.danger_soft))
-                                            .cursor_pointer()
-                                            .tooltip(make_tooltip(s.delete_style.clone(), t))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.confirm_delete = !this.confirm_delete;
-                                                cx.notify();
-                                            }))
-                                    })
-                                    .when(is_builtin, |d| d.opacity(0.3))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(icon(
-                                        "icons/trash.svg",
-                                        12.0,
-                                        if self.confirm_delete && !is_builtin {
-                                            t.danger
-                                        } else {
-                                            t.text_secondary
-                                        },
-                                    )),
+                                    .child(icon("icons/dice.svg", 14.0, t.accent)),
                             ),
                     ),
             )
-            // Horizontal filmstrip of visual companion tiles (mouse wheel scrolls smoothly horizontally!)
+            // Center interactive live companion stage
             .child(
                 div()
-                    .id("filmstrip-scroll")
-                    .track_scroll(&self.filmstrip_scroll)
+                    .id("atelier-stage")
                     .flex_1()
                     .w_full()
-                    .overflow_x_scroll()
-                    .px(px(12.0))
-                    .pb(px(10.0))
-                    .pt(px(2.0))
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
-                    .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, _| {
-                        let d = ev.delta.pixel_delta(px(28.0));
-                        let step = if d.x.abs() > d.y.abs() { d.x } else { d.y };
-                        let mut cur = this.filmstrip_scroll.offset();
-                        cur.x = (cur.x + step).min(px(0.0));
-                        this.filmstrip_scroll.set_offset(cur);
+                    .justify_center()
+                    .cursor(if is_stage_dragging {
+                        CursorStyle::ClosedHand
+                    } else {
+                        CursorStyle::OpenHand
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                            let x: f32 = ev.position.x.into();
+                            this.active_drag = Some(ActiveDrag::Stage {
+                                press_x: x,
+                                last_x: x,
+                                moved: false,
+                            });
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _, _, _| {
+                            this.stage.play_act(8);
+                            let aid = this.stage.last_animal_id;
+                            this.shared.lock().unwrap().sound.play_cue(8, aid);
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(|this, _, _, _| {
+                            this.stage.play_act(9);
+                            let aid = this.stage.last_animal_id;
+                            this.shared.lock().unwrap().sound.play_cue(9, aid);
+                        }),
+                    )
+                    .on_scroll_wheel(cx.listener(|this, _, _, _| {
+                        this.stage.play_act(15);
+                        let aid = this.stage.last_animal_id;
+                        this.shared.lock().unwrap().sound.play_cue(15, aid);
                     }))
-                    .children(gallery.into_iter().enumerate().map(
-                        |(i, (id, name, is_hero, is_custom, acc_hex))| {
-                            let selected = id == cur_style.id;
-                            let av = self.avatars.get(&id).cloned();
-                            let id_click = id.clone();
-                            div()
-                                .id(("tile", i))
-                                .relative()
-                                .w(px(72.0))
-                                .h(px(68.0))
-                                .px(px(4.0))
-                                .rounded(px(9.0))
-                                .bg(if selected { t.accent_soft } else { t.bg_control })
-                                .border_1()
-                                .border_color(if selected {
-                                    t.accent
-                                } else {
-                                    t.border_hairline
-                                })
-                                .hover(move |st| {
-                                    if selected {
-                                        st
-                                    } else {
-                                        st.bg(t.bg_hover).border_color(t.border_strong)
-                                    }
-                                })
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .justify_center()
-                                .gap(px(3.0))
-                                .flex_shrink_0()
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.select_style_id(id_click.clone(), cx);
-                                }))
-                                .when_some(av, |d, a| {
-                                    d.child(img(a).size(px(36.0)).rounded(px(8.0)).flex_shrink_0())
-                                })
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_center()
-                                        .text_xs()
-                                        .font_weight(if selected {
-                                            FontWeight::SEMIBOLD
-                                        } else {
-                                            FontWeight::NORMAL
-                                        })
-                                        .text_color(if selected {
-                                            t.text_primary
-                                        } else {
-                                            t.text_secondary
-                                        })
-                                        .child(name),
-                                )
-                                .when(is_hero, |d| {
-                                    d.child(
-                                        div()
-                                            .absolute()
-                                            .top(px(4.0))
-                                            .right(px(4.0))
-                                            .child(icon(
-                                                "icons/bolt.svg",
-                                                11.0,
-                                                hex_to_rgba(&acc_hex),
-                                            )),
-                                    )
-                                })
-                                .when(is_custom && !is_hero, |d| {
-                                    d.child(
-                                        div()
-                                            .absolute()
-                                            .top(px(4.0))
-                                            .right(px(4.0))
-                                            .child(icon("icons/sparkle.svg", 10.0, t.accent)),
-                                    )
-                                })
-                        },
-                    )),
+                    .child(
+                        img(self.stage_image.clone())
+                            .w(px(360.0))
+                            .h(px(326.0))
+                            .object_fit(ObjectFit::Contain),
+                    ),
+            )
+            // Quiet centered status footer inside stage tile
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.0))
+                    .flex_shrink_0()
+                    .child(div().size(px(6.0)).rounded(px(3.0)).bg(status_dot_col))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(if kwin_outdated {
+                                t.warning
+                            } else {
+                                t.text_muted
+                            })
+                            .child(format!("Ctrl+Alt+Shift+C · {kwin_status_label}")),
+                    ),
             );
 
-        let left_stage_column = div()
-            .flex_1()
-            .h_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .child(atelier_viewport)
-            .child(filmstrip);
-
         // =====================================================================
-        // RIGHT 344px FLAT ZED / FIGMA PROPERTY INSPECTOR (ZERO CARD SOUP!)
+        // BENTO TILE 2 (RIGHT): 48px HEADER + CLEAN FLAT EDITOR
         // =====================================================================
-        let inspector_tabs = div()
-            .h(px(36.0))
+        let editor_header = div()
+            .h(px(48.0))
             .w_full()
-            .px(px(12.0))
-            .bg(t.bg_inspector)
+            .px(px(16.0))
             .border_b_1()
             .border_color(t.border_hairline)
             .flex()
             .items_center()
-            .gap(px(2.0))
+            .justify_between()
+            .gap(px(8.0))
             .flex_shrink_0()
-            .children(
-                [
-                    (s.tab_style.clone(), "icons/palette.svg", 0usize),
-                    (s.tab_shape.clone(), "icons/sliders.svg", 1),
-                    (s.tab_cursor.clone(), "icons/cursor.svg", 2),
-                ]
-                .into_iter()
-                .map(|(lbl, ico, idx)| {
-                    let active = self.active_tab == idx;
-                    div()
-                        .id(("tab", idx))
-                        .relative()
-                        .flex_1()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(6.0))
-                        .cursor_pointer()
-                        .hover(move |st| if active { st } else { st.bg(t.bg_hover) })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.active_tab = idx;
-                            this.active_text = None;
-                            cx.notify();
-                        }))
-                        .child(icon(
-                            ico,
-                            12.0,
-                            if active { t.accent } else { t.text_muted },
-                        ))
-                        .child(
+            .child(
+                div()
+                    .p(px(3.0))
+                    .rounded(px(8.0))
+                    .bg(t.bg_chrome)
+                    .border_1()
+                    .border_color(t.border_hairline)
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .children(
+                        [
+                            (s.tab_style.clone(), 0usize),
+                            (s.tab_shape.clone(), 1),
+                            (s.tab_cursor.clone(), 2),
+                        ]
+                        .into_iter()
+                        .map(|(lbl, idx)| {
+                            let active = self.active_tab == idx;
                             div()
+                                .id(("tab", idx))
+                                .relative()
+                                .overflow_hidden()
+                                .h(px(32.0))
+                                .min_w(px(72.0))
+                                .px(px(12.0))
+                                .rounded(px(6.0))
+                                .bg(if active { t.bg_hover } else { rgba(0) })
+                                .border_1()
+                                .border_color(if active {
+                                    t.border_hairline
+                                } else {
+                                    rgba(0)
+                                })
+                                .hover(move |st| if active { st } else { st.bg(t.bg_hover) })
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
                                 .text_xs()
                                 .font_weight(if active {
                                     FontWeight::SEMIBOLD
@@ -2972,22 +2696,179 @@ impl Render for CatStudioView {
                                 } else {
                                     t.text_secondary
                                 })
-                                .whitespace_nowrap()
-                                .child(lbl),
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.active_tab = idx;
+                                    this.active_text = None;
+                                    cx.notify();
+                                }))
+                                .child(lbl)
+                                .when(active, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .left(px(6.0))
+                                            .right(px(6.0))
+                                            .bottom_0()
+                                            .h(px(2.0))
+                                            .bg(t.accent),
+                                    )
+                                })
+                        }),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .flex_shrink_0()
+                    .when(self.confirm_delete && !is_builtin, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .px(px(6.0))
+                                .h(px(32.0))
+                                .rounded(px(6.0))
+                                .bg(t.danger_soft)
+                                .border_1()
+                                .border_color(t.danger)
+                                .child(
+                                    div()
+                                        .id("btn-del-cancel")
+                                        .px(px(8.0))
+                                        .h(px(24.0))
+                                        .rounded(px(4.0))
+                                        .hover(move |st| st.bg(t.bg_hover))
+                                        .flex()
+                                        .items_center()
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .text_color(t.text_primary)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.confirm_delete = false;
+                                            cx.notify();
+                                        }))
+                                        .child(s.cancel.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .id("btn-del-confirm")
+                                        .px(px(8.0))
+                                        .h(px(24.0))
+                                        .rounded(px(4.0))
+                                        .bg(t.danger)
+                                        .flex()
+                                        .items_center()
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(0xFFFFFF))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.confirm_delete = false;
+                                            let (st_now, rev) = {
+                                                let mut st = this.shared.lock().unwrap();
+                                                let cur_id = st.settings.selected_id.clone();
+                                                if !st.is_builtin(&cur_id) {
+                                                    st.customs.retain(|c| c.id != cur_id);
+                                                    st.settings.selected_id = "midnight".into();
+                                                    st.push_style_to_kwin();
+                                                    st.save();
+                                                    st.sync_tray();
+                                                    st.revision += 1;
+                                                }
+                                                (st.current_style(), st.revision)
+                                            };
+                                            this.synced_revision = rev;
+                                            this.stage.set_style(&st_now);
+                                            this.rebuild_avatars();
+                                            cx.notify();
+                                        }))
+                                        .child(s.delete_style.clone()),
+                                ),
                         )
-                        .when(active, |d| {
-                            d.child(
+                    })
+                    .child(
+                        div()
+                            .id("btn-copy")
+                            .h(px(32.0))
+                            .px(px(12.0))
+                            .rounded(px(6.0))
+                            .bg(t.bg_control)
+                            .border_1()
+                            .border_color(t.border_hairline)
+                            .hover(move |st| st.bg(t.bg_hover).border_color(t.border_strong))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .cursor_pointer()
+                            .tooltip(make_tooltip(s.copy_style.clone(), t))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.confirm_delete = false;
+                                let (st_now, rev) = {
+                                    let mut st = this.shared.lock().unwrap();
+                                    let mut dup = st.current_style();
+                                    let suffix = (st.rng.next_u64() & 0xFFFF_FFFF) as u32;
+                                    let new_id = format!("custom-{suffix:08x}");
+                                    let tpl = st.lang.tr("edit.copyName", "My {name}");
+                                    let base = st.style_display_name(&dup);
+                                    dup.name = tpl.replace("{name}", &base);
+                                    dup.id = new_id.clone();
+                                    st.customs.push(dup);
+                                    st.settings.selected_id = new_id;
+                                    st.push_style_to_kwin();
+                                    st.save();
+                                    st.sync_tray();
+                                    st.revision += 1;
+                                    (st.current_style(), st.revision)
+                                };
+                                this.synced_revision = rev;
+                                this.stage.set_style(&st_now);
+                                this.rebuild_avatars();
+                                cx.notify();
+                            }))
+                            .child(icon("icons/copy.svg", 12.0, t.text_secondary))
+                            .child(
                                 div()
-                                    .absolute()
-                                    .left(px(10.0))
-                                    .right(px(10.0))
-                                    .bottom_0()
-                                    .h(px(2.0))
-                                    .rounded(px(1.0))
-                                    .bg(t.accent),
-                            )
-                        })
-                }),
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(t.text_primary)
+                                    .whitespace_nowrap()
+                                    .child(s.copy_style.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("btn-del")
+                            .size(px(32.0))
+                            .rounded(px(6.0))
+                            .bg(t.bg_control)
+                            .border_1()
+                            .border_color(t.border_hairline)
+                            .when(!is_builtin, |d| {
+                                d.hover(move |st| st.bg(t.danger_soft).border_color(t.danger))
+                                    .cursor_pointer()
+                                    .tooltip(make_tooltip(s.delete_style.clone(), t))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.confirm_delete = !this.confirm_delete;
+                                        cx.notify();
+                                    }))
+                            })
+                            .when(is_builtin, |d| d.opacity(0.35))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon(
+                                "icons/trash.svg",
+                                13.0,
+                                if self.confirm_delete && !is_builtin {
+                                    t.danger
+                                } else {
+                                    t.text_secondary
+                                },
+                            )),
+                    ),
             );
 
         let inspector_body: AnyElement = match self.active_tab {
@@ -3002,66 +2883,242 @@ impl Render for CatStudioView {
                 .into_any_element(),
         };
 
-        let kwin_status_label = if !kwin_loaded {
-            s.kwin_offline.clone()
-        } else if kwin_outdated {
-            s.kwin_reload.clone()
-        } else {
-            s.kwin_connected.clone()
-        };
-
-        let right_inspector = div()
-            .w(px(344.0))
+        let editor_tile = div()
+            .flex_1()
             .h_full()
+            .min_w(px(0.0))
+            .rounded(px(10.0))
             .bg(t.bg_inspector)
-            .border_l_1()
+            .border_1()
             .border_color(t.border_hairline)
+            .overflow_hidden()
             .flex()
             .flex_col()
-            .flex_shrink_0()
-            .child(inspector_tabs)
+            .child(editor_header)
             .child(
                 div()
                     .id("inspector-scroll")
                     .flex_1()
                     .overflow_y_scroll()
+                    .p(px(16.0))
                     .child(inspector_body),
-            )
-            // Minimal bottom status strip on the inspector
+            );
+
+        // =====================================================================
+        // BENTO TILE 3 (BOTTOM): FULL-WIDTH 96px HORIZONTAL ROSTER DECK
+        // =====================================================================
+        let roster_tile = div()
+            .h(px(96.0))
+            .w_full()
+            .rounded(px(10.0))
+            .bg(t.bg_inspector)
+            .border_1()
+            .border_color(t.border_hairline)
+            .px(px(12.0))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .flex_shrink_0()
+            .overflow_hidden()
+            // Compact filter cycle button (All -> Classic -> Heroes)
             .child(
                 div()
-                    .h(px(26.0))
-                    .w_full()
-                    .px(px(14.0))
-                    .border_t_1()
+                    .id("roster-filter-cycle")
+                    .h(px(64.0))
+                    .min_w(px(68.0))
+                    .px(px(10.0))
+                    .rounded(px(6.0))
+                    .bg(t.bg_control)
+                    .border_1()
                     .border_color(t.border_hairline)
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_strong))
                     .flex()
+                    .flex_col()
                     .items_center()
-                    .justify_between()
+                    .justify_center()
+                    .gap(px(2.0))
                     .flex_shrink_0()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.gallery_filter = (this.gallery_filter + 1) % 3;
+                        cx.notify();
+                    }))
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(div().size(px(6.0)).rounded(px(3.0)).bg(status_dot_col))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(if kwin_outdated {
-                                        t.warning
-                                    } else {
-                                        t.text_muted
-                                    })
-                                    .child(kwin_status_label),
-                            ),
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.text_primary)
+                            .child(filter_label),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(t.text_muted)
-                            .child("Ctrl+Alt+Shift+C"),
+                            .child(format!("{}", gallery.len())),
                     ),
+            )
+            // Scroll left button
+            .child(
+                div()
+                    .id("roster-scroll-left")
+                    .w(px(32.0))
+                    .h(px(64.0))
+                    .rounded(px(6.0))
+                    .bg(t.bg_control)
+                    .border_1()
+                    .border_color(t.border_hairline)
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_strong))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(t.text_secondary)
+                    .on_click(cx.listener(|this, _, _, _| {
+                        let mut cur = this.filmstrip_scroll.offset();
+                        cur.x = (cur.x + px(280.0)).min(px(0.0));
+                        this.filmstrip_scroll.set_offset(cur);
+                    }))
+                    .child("‹"),
+            )
+            // Scrollable horizontal tiles (Edge Bar left rail on active companion)
+            .child(
+                div()
+                    .id("filmstrip-scroll")
+                    .track_scroll(&self.filmstrip_scroll)
+                    .flex_1()
+                    .h_full()
+                    .overflow_x_scroll()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, _| {
+                        let d = ev.delta.pixel_delta(px(32.0));
+                        let step = if d.x.abs() > d.y.abs() { d.x } else { d.y };
+                        let mut cur = this.filmstrip_scroll.offset();
+                        cur.x = (cur.x + step).min(px(0.0));
+                        this.filmstrip_scroll.set_offset(cur);
+                    }))
+                    .children(gallery.into_iter().enumerate().map(
+                        |(i, (id, name, is_hero, is_custom, acc_hex))| {
+                            let selected = id == cur_style.id;
+                            let av = self.avatars.get(&id).cloned();
+                            let id_click = id.clone();
+                            let tag_text = if is_hero {
+                                s.filter_heroes.clone()
+                            } else if is_custom {
+                                "Custom".to_string()
+                            } else {
+                                s.filter_classic.clone()
+                            };
+                            div()
+                                .id(("tile", i))
+                                .relative()
+                                .overflow_hidden()
+                                .w(px(136.0))
+                                .h(px(64.0))
+                                .px(px(12.0))
+                                .rounded(px(6.0))
+                                .bg(if selected { t.bg_hover } else { t.bg_control })
+                                .border_1()
+                                .border_color(if selected {
+                                    t.border_strong
+                                } else {
+                                    t.border_hairline
+                                })
+                                .hover(move |st| {
+                                    if selected {
+                                        st
+                                    } else {
+                                        st.bg(t.bg_hover).border_color(t.border_strong)
+                                    }
+                                })
+                                .flex()
+                                .items_center()
+                                .gap(px(10.0))
+                                .flex_shrink_0()
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.select_style_id(id_click.clone(), cx);
+                                }))
+                                .when(selected, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .left_0()
+                                            .top(px(6.0))
+                                            .bottom(px(6.0))
+                                            .w(px(3.0))
+                                            .bg(t.accent),
+                                    )
+                                })
+                                .when_some(av, |d, a| {
+                                    d.child(img(a).size(px(34.0)).rounded(px(6.0)).flex_shrink_0())
+                                })
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(t.text_primary)
+                                                .child(name),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(4.0))
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(t.text_muted)
+                                                        .whitespace_nowrap()
+                                                        .child(tag_text),
+                                                )
+                                                .when(is_hero, |d| {
+                                                    d.child(icon(
+                                                        "icons/bolt.svg",
+                                                        10.0,
+                                                        hex_to_rgba(&acc_hex),
+                                                    ))
+                                                }),
+                                        ),
+                                )
+                        },
+                    )),
+            )
+            // Scroll right button
+            .child(
+                div()
+                    .id("roster-scroll-right")
+                    .w(px(32.0))
+                    .h(px(64.0))
+                    .rounded(px(6.0))
+                    .bg(t.bg_control)
+                    .border_1()
+                    .border_color(t.border_hairline)
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_strong))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(t.text_secondary)
+                    .on_click(cx.listener(|this, _, _, _| {
+                        let mut cur = this.filmstrip_scroll.offset();
+                        cur.x -= px(280.0);
+                        this.filmstrip_scroll.set_offset(cur);
+                    }))
+                    .child("›"),
             );
 
         // =====================================================================
@@ -3176,10 +3233,12 @@ impl Render for CatStudioView {
                                         let act = entry.action;
                                         div()
                                             .id(("cmd-row", idx))
+                                            .relative()
+                                            .overflow_hidden()
                                             .h(px(34.0))
                                             .px(px(10.0))
-                                            .rounded(px(7.0))
-                                            .bg(if active { t.accent_soft } else { rgba(0) })
+                                            .rounded(px(6.0))
+                                            .bg(if active { t.bg_hover } else { rgba(0) })
                                             .hover(move |st| {
                                                 if active { st } else { st.bg(t.bg_hover) }
                                             })
@@ -3190,6 +3249,17 @@ impl Render for CatStudioView {
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.execute_palette_action(act.clone(), cx);
                                             }))
+                                            .when(active, |d| {
+                                                d.child(
+                                                    div()
+                                                        .absolute()
+                                                        .left_0()
+                                                        .top(px(6.0))
+                                                        .bottom(px(6.0))
+                                                        .w(px(3.0))
+                                                        .bg(t.accent),
+                                                )
+                                            })
                                             .when_some(av, |d, a| {
                                                 d.child(
                                                     img(a)
@@ -3353,10 +3423,24 @@ impl Render for CatStudioView {
                     )
                     .flex_1()
                     .w_full()
+                    .p(px(16.0))
+                    .gap(px(16.0))
+                    .bg(t.bg_canvas)
                     .flex()
+                    .flex_col()
                     .overflow_hidden()
-                    .child(left_stage_column)
-                    .child(right_inspector),
+                    .child(
+                        div()
+                            .flex_1()
+                            .w_full()
+                            .min_h(px(0.0))
+                            .flex()
+                            .gap(px(16.0))
+                            .overflow_hidden()
+                            .child(stage_tile)
+                            .child(editor_tile),
+                    )
+                    .child(roster_tile),
             )
             .when_some(palette_overlay, |d, overlay| d.child(overlay))
             .child(self.render_resize_edges(is_maximized))
@@ -3364,23 +3448,16 @@ impl Render for CatStudioView {
 }
 
 impl CatStudioView {
-    fn section_block(t: Theme) -> Div {
-        div()
-            .px(px(16.0))
-            .py(px(14.0))
-            .border_b_1()
-            .border_color(t.border_hairline)
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
+    fn section_block(_t: Theme) -> Div {
+        div().flex().flex_col().gap(px(8.0))
     }
 
     fn section_title(title: String, t: Theme) -> impl IntoElement {
         div()
-            .text_xs()
+            .text_size(px(11.0))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(t.text_primary)
-            .child(title)
+            .text_color(t.text_muted)
+            .child(title.to_uppercase())
     }
 
     fn render_style_inspector(
@@ -3431,79 +3508,88 @@ impl CatStudioView {
         let mut col = div()
             .flex()
             .flex_col()
-            // Section 1: Name & Voice
+            .gap(px(16.0))
+            // Section 1: Identity (Name & Voice)
             .child(
-                Self::section_block(t).child(
-                    div()
-                        .flex()
-                        .items_end()
-                        .gap(px(8.0))
-                        .child(self.render_inline_text_field(
-                            "tf-name",
-                            ActiveTextField::StyleName,
-                            s.lbl_name.clone(),
-                            cur_display.to_string(),
-                            "Midnight",
-                            t,
-                            cx,
-                        ))
-                        .child(self.render_inline_text_field(
-                            "tf-word",
-                            ActiveTextField::StyleWord,
-                            s.lbl_says.clone(),
-                            cur_says.to_string(),
-                            "MEOW!",
-                            t,
-                            cx,
-                        ))
-                        .child(
-                            div()
-                                .id("btn-say-preview")
-                                .size(px(30.0))
-                                .rounded(px(6.0))
-                                .bg(t.bg_control)
-                                .border_1()
-                                .border_color(t.border_hairline)
-                                .hover(move |st| st.bg(t.bg_hover).border_color(t.accent))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .flex_shrink_0()
-                                .cursor_pointer()
-                                .tooltip(make_tooltip(s.act_talk.clone(), t))
-                                .on_click(cx.listener(|this, _, _, _| {
-                                    this.stage.play_act(14);
-                                    let aid = this.stage.last_animal_id;
-                                    let st = this.shared.lock().unwrap();
-                                    st.sound.play_cue(14, aid);
-                                    st.kwin.trigger_meow(0.85);
-                                }))
-                                .child(icon("icons/volume.svg", 13.0, t.accent)),
-                        ),
-                ),
+                Self::section_block(t)
+                    .child(Self::section_title(format!("{} / {}", s.lbl_name, s.lbl_says), t))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(self.render_inline_text_field(
+                                "tf-name",
+                                ActiveTextField::StyleName,
+                                s.lbl_name.clone(),
+                                cur_display.to_string(),
+                                "Midnight",
+                                t,
+                                cx,
+                            ))
+                            .child(self.render_inline_text_field(
+                                "tf-word",
+                                ActiveTextField::StyleWord,
+                                s.lbl_says.clone(),
+                                cur_says.to_string(),
+                                "MEOW!",
+                                t,
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .id("btn-say-preview")
+                                    .size(px(32.0))
+                                    .rounded(px(6.0))
+                                    .bg(t.bg_control)
+                                    .border_1()
+                                    .border_color(t.border_hairline)
+                                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_strong))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .flex_shrink_0()
+                                    .cursor_pointer()
+                                    .tooltip(make_tooltip(s.act_talk.clone(), t))
+                                    .on_click(cx.listener(|this, _, _, _| {
+                                        this.stage.play_act(14);
+                                        let aid = this.stage.last_animal_id;
+                                        let st = this.shared.lock().unwrap();
+                                        st.sound.play_cue(14, aid);
+                                        st.kwin.trigger_meow(0.85);
+                                    }))
+                                    .child(icon("icons/volume.svg", 13.0, t.accent)),
+                            ),
+                    ),
             )
-            // Section 2: Character / Species
+            // Section 2: Character / Species (symmetrical 3x3 grid, 32px Edge Bar)
             .child(
                 Self::section_block(t)
                     .child(Self::section_title(s.lbl_species.clone(), t))
-                    .child(div().flex().flex_wrap().gap(px(5.0)).children(
+                    .child(div().grid().grid_cols(3).gap(px(8.0)).children(
                         animals.into_iter().enumerate().map(|(i, (lbl, an))| {
                             let active = cur.animal == an;
                             div()
                                 .id(("animal", i))
+                                .relative()
+                                .overflow_hidden()
+                                .w_full()
+                                .h(px(32.0))
                                 .px(px(10.0))
-                                .h(px(26.0))
                                 .rounded(px(6.0))
-                                .bg(if active { t.accent_soft } else { t.bg_control })
+                                .bg(if active { t.bg_hover } else { t.bg_control })
                                 .border_1()
-                                .border_color(if active {
-                                    t.accent
-                                } else {
-                                    t.border_hairline
+                                .border_color(t.border_hairline)
+                                .hover(move |st| {
+                                    if active {
+                                        st
+                                    } else {
+                                        st.bg(t.bg_hover).border_color(t.border_strong)
+                                    }
                                 })
-                                .hover(move |st| if active { st } else { st.bg(t.bg_hover) })
                                 .flex()
                                 .items_center()
+                                .justify_center()
                                 .cursor_pointer()
                                 .text_xs()
                                 .font_weight(if active {
@@ -3511,11 +3597,26 @@ impl CatStudioView {
                                 } else {
                                     FontWeight::MEDIUM
                                 })
-                                .text_color(if active { t.accent } else { t.text_primary })
+                                .text_color(if active {
+                                    t.text_primary
+                                } else {
+                                    t.text_secondary
+                                })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.mutate_style(cx, |s| s.animal = an);
                                 }))
                                 .child(lbl)
+                                .when(active, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .left(px(6.0))
+                                            .right(px(6.0))
+                                            .bottom_0()
+                                            .h(px(2.0))
+                                            .bg(t.accent),
+                                    )
+                                })
                         }),
                     )),
             );
@@ -3543,8 +3644,8 @@ impl CatStudioView {
                                 .child(
                                     div()
                                         .id("btn-pick-img-2")
-                                        .h(px(30.0))
-                                        .px(px(10.0))
+                                        .h(px(32.0))
+                                        .px(px(12.0))
                                         .rounded(px(6.0))
                                         .bg(t.bg_control)
                                         .border_1()
@@ -3663,29 +3764,35 @@ impl CatStudioView {
                         )),
                 );
         } else {
-            // Section 3: Coat Pattern & Nose
+            // Section 3: Coat Pattern & Nose (symmetrical 3-col grid, 32px Edge Bar)
             col = col
                 .child(
                     Self::section_block(t)
                         .child(Self::section_title(s.lbl_pattern.clone(), t))
-                        .child(div().flex().flex_wrap().gap(px(5.0)).children(
+                        .child(div().grid().grid_cols(3).gap(px(8.0)).children(
                             patterns.into_iter().enumerate().map(|(i, (lbl, pat))| {
                                 let active = cur.pattern == pat;
                                 div()
                                     .id(("pat", i))
-                                    .px(px(9.0))
-                                    .h(px(26.0))
+                                    .relative()
+                                    .overflow_hidden()
+                                    .w_full()
+                                    .h(px(32.0))
+                                    .px(px(10.0))
                                     .rounded(px(6.0))
-                                    .bg(if active { t.accent_soft } else { t.bg_control })
+                                    .bg(if active { t.bg_hover } else { t.bg_control })
                                     .border_1()
-                                    .border_color(if active {
-                                        t.accent
-                                    } else {
-                                        t.border_hairline
+                                    .border_color(t.border_hairline)
+                                    .hover(move |st| {
+                                        if active {
+                                            st
+                                        } else {
+                                            st.bg(t.bg_hover).border_color(t.border_strong)
+                                        }
                                     })
-                                    .hover(move |st| if active { st } else { st.bg(t.bg_hover) })
                                     .flex()
                                     .items_center()
+                                    .justify_center()
                                     .cursor_pointer()
                                     .text_xs()
                                     .font_weight(if active {
@@ -3693,11 +3800,26 @@ impl CatStudioView {
                                     } else {
                                         FontWeight::MEDIUM
                                     })
-                                    .text_color(if active { t.accent } else { t.text_primary })
+                                    .text_color(if active {
+                                        t.text_primary
+                                    } else {
+                                        t.text_secondary
+                                    })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.mutate_style(cx, |s| s.pattern = pat);
                                     }))
                                     .child(lbl)
+                                    .when(active, |d| {
+                                        d.child(
+                                            div()
+                                                .absolute()
+                                                .left(px(6.0))
+                                                .right(px(6.0))
+                                                .bottom_0()
+                                                .h(px(2.0))
+                                                .bg(t.accent),
+                                        )
+                                    })
                             }),
                         ))
                         .child(self.render_switch(
@@ -3713,7 +3835,7 @@ impl CatStudioView {
                 .child({
                     let mut sec = Self::section_block(t)
                         .child(Self::section_title(s.lbl_palette.clone(), t))
-                        .child(div().grid().grid_cols(2).gap(px(6.0)).children(
+                        .child(div().grid().grid_cols(2).gap(px(8.0)).children(
                             swatches.into_iter().enumerate().map(|(i, (lbl, field))| {
                                 self.render_swatch_row(i, lbl, field, cur, t, cx)
                             }),
@@ -3742,17 +3864,19 @@ impl CatStudioView {
         let cur_clone = cur.clone();
         div()
             .id(("sw", idx))
-            .h(px(36.0))
-            .px(px(8.0))
-            .rounded(px(7.0))
-            .bg(if selected { t.accent_soft } else { t.bg_control })
+            .relative()
+            .overflow_hidden()
+            .h(px(32.0))
+            .px(px(10.0))
+            .rounded(px(6.0))
+            .bg(if selected { t.bg_hover } else { t.bg_control })
             .border_1()
             .border_color(if selected {
-                t.accent
+                t.border_strong
             } else {
                 t.border_hairline
             })
-            .hover(move |st| st.border_color(t.accent))
+            .hover(move |st| st.bg(t.bg_hover).border_color(t.border_strong))
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -3763,34 +3887,41 @@ impl CatStudioView {
             }))
             .child(
                 div()
-                    .size(px(18.0))
-                    .rounded(px(9.0))
+                    .size(px(16.0))
+                    .rounded(px(8.0))
                     .bg(hex_to_rgba(&hex))
                     .border_1()
-                    .border_color(rgba(0xFFFFFF44))
+                    .border_color(t.border_strong)
                     .flex_shrink_0(),
             )
             .child(
                 div()
                     .flex_1()
                     .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(t.text_primary)
-                            .whitespace_nowrap()
-                            .child(label.to_string()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(t.text_muted)
-                            .child(format!("#{}", hex.to_uppercase())),
-                    ),
+                    .whitespace_nowrap()
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.text_primary)
+                    .child(label.to_string()),
             )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(t.text_muted)
+                    .flex_shrink_0()
+                    .child(format!("#{}", hex.to_uppercase())),
+            )
+            .when(selected, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(6.0))
+                        .right(px(6.0))
+                        .bottom_0()
+                        .h(px(2.0))
+                        .bg(t.accent),
+                )
+            })
             .into_any_element()
     }
 
@@ -3873,10 +4004,10 @@ impl CatStudioView {
                                 let hex_for_click = cur_hex.clone();
                                 div()
                                     .id("cp-hex")
-                                    .h(px(24.0))
-                                    .w(px(74.0))
-                                    .px(px(6.0))
-                                    .rounded(px(5.0))
+                                    .h(px(28.0))
+                                    .w(px(76.0))
+                                    .px(px(8.0))
+                                    .rounded(px(6.0))
                                     .bg(t.bg_inspector)
                                     .border_1()
                                     .border_color(if editing_hex {
@@ -3921,8 +4052,8 @@ impl CatStudioView {
                                 let hex_copy = format!("#{cur_hex}");
                                 div()
                                     .id("cp-copy-hex")
-                                    .size(px(24.0))
-                                    .rounded(px(5.0))
+                                    .size(px(28.0))
+                                    .rounded(px(6.0))
                                     .bg(t.bg_inspector)
                                     .border_1()
                                     .border_color(t.border_hairline)
@@ -3964,9 +4095,9 @@ impl CatStudioView {
                             .child(
                                 div()
                                     .id("close-cp")
-                                    .h(px(24.0))
-                                    .px(px(8.0))
-                                    .rounded(px(5.0))
+                                    .h(px(28.0))
+                                    .px(px(10.0))
+                                    .rounded(px(6.0))
                                     .bg(t.bg_inspector)
                                     .border_1()
                                     .border_color(t.border_hairline)
@@ -4158,6 +4289,7 @@ impl CatStudioView {
         div()
             .flex()
             .flex_col()
+            .gap(px(16.0))
             .when(!is_picture, |d| {
                 d.child(
                     Self::section_block(t)
@@ -4261,24 +4393,30 @@ impl CatStudioView {
                 .child(
                     Self::section_block(t)
                         .child(Self::section_title(s.lbl_accessory.clone(), t))
-                        .child(div().flex().flex_wrap().gap(px(5.0)).children(
+                        .child(div().grid().grid_cols(3).gap(px(8.0)).children(
                             accessories.into_iter().enumerate().map(|(i, (lbl, acc))| {
                                 let active = cur.accessory == acc;
                                 div()
                                     .id(("acc", i))
+                                    .relative()
+                                    .overflow_hidden()
+                                    .w_full()
+                                    .h(px(32.0))
                                     .px(px(10.0))
-                                    .h(px(26.0))
                                     .rounded(px(6.0))
-                                    .bg(if active { t.accent_soft } else { t.bg_control })
+                                    .bg(if active { t.bg_hover } else { t.bg_control })
                                     .border_1()
-                                    .border_color(if active {
-                                        t.accent
-                                    } else {
-                                        t.border_hairline
+                                    .border_color(t.border_hairline)
+                                    .hover(move |st| {
+                                        if active {
+                                            st
+                                        } else {
+                                            st.bg(t.bg_hover).border_color(t.border_strong)
+                                        }
                                     })
-                                    .hover(move |st| if active { st } else { st.bg(t.bg_hover) })
                                     .flex()
                                     .items_center()
+                                    .justify_center()
                                     .cursor_pointer()
                                     .text_xs()
                                     .font_weight(if active {
@@ -4286,11 +4424,26 @@ impl CatStudioView {
                                     } else {
                                         FontWeight::MEDIUM
                                     })
-                                    .text_color(if active { t.accent } else { t.text_primary })
+                                    .text_color(if active {
+                                        t.text_primary
+                                    } else {
+                                        t.text_secondary
+                                    })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.mutate_style(cx, |s| s.accessory = acc);
                                     }))
                                     .child(lbl)
+                                    .when(active, |d| {
+                                        d.child(
+                                            div()
+                                                .absolute()
+                                                .left(px(6.0))
+                                                .right(px(6.0))
+                                                .bottom_0()
+                                                .h(px(2.0))
+                                                .bg(t.accent),
+                                        )
+                                    })
                             }),
                         )),
                 )
@@ -4298,24 +4451,30 @@ impl CatStudioView {
             .child(
                 Self::section_block(t)
                     .child(Self::section_title(s.lbl_power.clone(), t))
-                    .child(div().flex().flex_wrap().gap(px(5.0)).children(
+                    .child(div().grid().grid_cols(3).gap(px(8.0)).children(
                         powers.into_iter().enumerate().map(|(i, (lbl, pw))| {
                             let active = cur.power == pw;
                             div()
                                 .id(("pow", i))
+                                .relative()
+                                .overflow_hidden()
+                                .w_full()
+                                .h(px(32.0))
                                 .px(px(10.0))
-                                .h(px(26.0))
                                 .rounded(px(6.0))
-                                .bg(if active { t.accent_soft } else { t.bg_control })
+                                .bg(if active { t.bg_hover } else { t.bg_control })
                                 .border_1()
-                                .border_color(if active {
-                                    t.accent
-                                } else {
-                                    t.border_hairline
+                                .border_color(t.border_hairline)
+                                .hover(move |st| {
+                                    if active {
+                                        st
+                                    } else {
+                                        st.bg(t.bg_hover).border_color(t.border_strong)
+                                    }
                                 })
-                                .hover(move |st| if active { st } else { st.bg(t.bg_hover) })
                                 .flex()
                                 .items_center()
+                                .justify_center()
                                 .cursor_pointer()
                                 .text_xs()
                                 .font_weight(if active {
@@ -4323,11 +4482,26 @@ impl CatStudioView {
                                 } else {
                                     FontWeight::MEDIUM
                                 })
-                                .text_color(if active { t.accent } else { t.text_primary })
+                                .text_color(if active {
+                                    t.text_primary
+                                } else {
+                                    t.text_secondary
+                                })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.mutate_style(cx, |s| s.power = pw);
                                 }))
                                 .child(lbl)
+                                .when(active, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .left(px(6.0))
+                                            .right(px(6.0))
+                                            .bottom_0()
+                                            .h(px(2.0))
+                                            .bg(t.accent),
+                                    )
+                                })
                         }),
                     )),
             )
@@ -4354,6 +4528,7 @@ impl CatStudioView {
         div()
             .flex()
             .flex_col()
+            .gap(px(16.0))
             // Size & Opacity
             .child(
                 Self::section_block(t)
@@ -4382,11 +4557,11 @@ impl CatStudioView {
                         cx,
                     )),
             )
-            // System pointer mode
+            // System pointer mode (symmetrical 3-col grid, 32px Edge Bar)
             .child(
                 Self::section_block(t)
                     .child(Self::section_title(s.lbl_pointer_mode.clone(), t))
-                    .child(div().flex().flex_wrap().gap(px(5.0)).children(
+                    .child(div().grid().grid_cols(3).gap(px(8.0)).children(
                         [
                             (s.ptr_smart.clone(), 1i32),
                             (s.ptr_always.clone(), 2),
@@ -4397,19 +4572,25 @@ impl CatStudioView {
                             let active = settings.hide_pointer_mode == mode;
                             div()
                                 .id(("ptr-mode", mode as usize))
+                                .relative()
+                                .overflow_hidden()
+                                .w_full()
+                                .h(px(32.0))
                                 .px(px(10.0))
-                                .h(px(26.0))
                                 .rounded(px(6.0))
-                                .bg(if active { t.accent_soft } else { t.bg_control })
+                                .bg(if active { t.bg_hover } else { t.bg_control })
                                 .border_1()
-                                .border_color(if active {
-                                    t.accent
-                                } else {
-                                    t.border_hairline
+                                .border_color(t.border_hairline)
+                                .hover(move |st| {
+                                    if active {
+                                        st
+                                    } else {
+                                        st.bg(t.bg_hover).border_color(t.border_strong)
+                                    }
                                 })
-                                .hover(move |st| if active { st } else { st.bg(t.bg_hover) })
                                 .flex()
                                 .items_center()
+                                .justify_center()
                                 .cursor_pointer()
                                 .text_xs()
                                 .font_weight(if active {
@@ -4417,7 +4598,11 @@ impl CatStudioView {
                                 } else {
                                     FontWeight::MEDIUM
                                 })
-                                .text_color(if active { t.accent } else { t.text_primary })
+                                .text_color(if active {
+                                    t.text_primary
+                                } else {
+                                    t.text_secondary
+                                })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.shared
                                         .lock()
@@ -4426,6 +4611,17 @@ impl CatStudioView {
                                     cx.notify();
                                 }))
                                 .child(lbl)
+                                .when(active, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .left(px(6.0))
+                                            .right(px(6.0))
+                                            .bottom_0()
+                                            .h(px(2.0))
+                                            .bg(t.accent),
+                                    )
+                                })
                         }),
                     )),
             )
@@ -4501,28 +4697,34 @@ impl CatStudioView {
                         },
                     )),
             )
-            // Idle Toy
+            // Idle Toy (symmetrical 3x2 grid, 32px Edge Bar)
             .child(
                 Self::section_block(t)
                     .child(Self::section_title(s.lbl_toy_title.clone(), t))
-                    .child(div().flex().flex_wrap().gap(px(5.0)).children(
+                    .child(div().grid().grid_cols(3).gap(px(8.0)).children(
                         toys.into_iter().map(|(lbl, tid)| {
                             let active = settings.toy == tid;
                             div()
                                 .id(("toy", tid as usize))
+                                .relative()
+                                .overflow_hidden()
+                                .w_full()
+                                .h(px(32.0))
                                 .px(px(10.0))
-                                .h(px(26.0))
                                 .rounded(px(6.0))
-                                .bg(if active { t.accent_soft } else { t.bg_control })
+                                .bg(if active { t.bg_hover } else { t.bg_control })
                                 .border_1()
-                                .border_color(if active {
-                                    t.accent
-                                } else {
-                                    t.border_hairline
+                                .border_color(t.border_hairline)
+                                .hover(move |st| {
+                                    if active {
+                                        st
+                                    } else {
+                                        st.bg(t.bg_hover).border_color(t.border_strong)
+                                    }
                                 })
-                                .hover(move |st| if active { st } else { st.bg(t.bg_hover) })
                                 .flex()
                                 .items_center()
+                                .justify_center()
                                 .cursor_pointer()
                                 .text_xs()
                                 .font_weight(if active {
@@ -4530,7 +4732,11 @@ impl CatStudioView {
                                 } else {
                                     FontWeight::MEDIUM
                                 })
-                                .text_color(if active { t.accent } else { t.text_primary })
+                                .text_color(if active {
+                                    t.text_primary
+                                } else {
+                                    t.text_secondary
+                                })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     {
                                         let mut st = this.shared.lock().unwrap();
@@ -4542,6 +4748,17 @@ impl CatStudioView {
                                     cx.notify();
                                 }))
                                 .child(lbl)
+                                .when(active, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .left(px(6.0))
+                                            .right(px(6.0))
+                                            .bottom_0()
+                                            .h(px(2.0))
+                                            .bg(t.accent),
+                                    )
+                                })
                         }),
                     )),
             )
@@ -4577,7 +4794,7 @@ impl CatStudioView {
                     .child(
                         div()
                             .id("btn-meow")
-                            .h(px(30.0))
+                            .h(px(32.0))
                             .px(px(12.0))
                             .rounded(px(6.0))
                             .bg(t.bg_control)

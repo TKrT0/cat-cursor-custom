@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-sel="bar" data-card="vertical" data-species="avatar">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cat Cursor Studio — Panel Icons Prototype</title>
+<style>
+  /* =========================================================================
+     BENTO STUDIO — WARM CHARCOAL (FLAT, ZERO GRADIENTS, SYMMETRICAL PX)
+     ========================================================================= */
+  :root {
+    --font-ui: "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+    --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+
+    --h-ctrl: 32px;
+    --h-bar: 48px;
+    --r-ctrl: 6px;
+    --r-card: 10px;
+    --sp-1: 8px;
+    --sp-2: 16px;
+  }
+
+  [data-theme="dark"] {
+    --l0: #141311;
+    --l1: #1B1917;
+    --l2: #22201D;
+    --l3: #2C2925;
+    --l3-h: #36322D;
+    --b1: #34302B;
+    --b2: #47413A;
+    --t1: #F4F1EC;
+    --t2: #ADA69B;
+    --t3: #7D766C;
+    --ok: #4ADE80;
+    --acc: #E06D44;
+  }
+
+  [data-theme="light"] {
+    --l0: #EFECE5;
+    --l1: #E7E3DA;
+    --l2: #FAF9F5;
+    --l3: #EFECE4;
+    --l3-h: #E4E0D6;
+    --b1: #D6D1C6;
+    --b2: #BDB7AA;
+    --t1: #181614;
+    --t2: #57524A;
+    --t3: #827B70;
+    --ok: #15803D;
+    --acc: #C4532B;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+  html, body {
+    height: 100%;
+    background: #0B0A09;
+    color: var(--t1);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 1.35;
+    overflow: hidden;
+  }
+
+  button { font-family: inherit; font-size: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+
+  /* Preview harness toolbar */
+  .harness { height: 100vh; display: flex; flex-direction: column; }
+  .meta-bar {
+    height: 44px;
+    background: #0F0E0D;
+    border-bottom: 1px solid #2A2622;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+    color: #F4F1EC;
+  }
+  .meta-group { display: flex; align-items: center; gap: 8px; }
+  .meta-lbl { font-size: 11px; color: #8C8479; }
+  .seg-meta {
+    display: flex; gap: 2px; padding: 2px;
+    background: #1B1917; border: 1px solid #34302B; border-radius: 7px;
+  }
+  .seg-meta button {
+    height: 26px; padding: 0 10px; border-radius: 5px;
+    font-size: 11px; color: #ADA69B; font-weight: 500;
+  }
+  .seg-meta button:hover { background: #2C2925; color: #F4F1EC; }
+  .seg-meta button.active { background: #36322D; color: #F4F1EC; font-weight: 600; }
+
+  .frame-wrap { flex: 1; padding: 14px; display: flex; overflow: hidden; }
+
+  /* Main Studio Window */
+  .win {
+    flex: 1;
+    background: var(--l0);
+    border: 1px solid var(--b2);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 48px Header Bar */
+  .topbar {
+    height: var(--h-bar);
+    padding: 0 var(--sp-2);
+    background: var(--l1);
+    border-bottom: 1px solid var(--b1);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-1);
+    flex-shrink: 0;
+  }
+
+  .pwr-btn {
+    width: var(--h-ctrl); height: var(--h-ctrl);
+    border-radius: var(--r-ctrl);
+    background: var(--l3); border: 1px solid var(--b1);
+    display: grid; place-items: center; position: relative;
+  }
+  .pwr-btn:hover { background: var(--l3-h); border-color: var(--b2); }
+  .pwr-btn.off svg { filter: grayscale(1); opacity: 0.45; }
+  .pwr-dot {
+    position: absolute; right: 2px; bottom: 2px;
+    width: 8px; height: 8px; border-radius: 999px;
+    background: var(--ok); border: 2px solid var(--l3);
+  }
+  .pwr-btn.off .pwr-dot { display: none; }
+
+  .seg {
+    display: inline-flex; padding: 3px; gap: 4px;
+    background: var(--l0); border: 1px solid var(--b1); border-radius: 8px;
+  }
+  .seg.on-l2 { background: var(--l1); }
+  .seg button {
+    height: var(--h-ctrl); min-width: 68px; padding: 0 12px;
+    border-radius: var(--r-ctrl); border: 1px solid transparent;
+    color: var(--t2); font-weight: 500;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    position: relative; overflow: hidden;
+  }
+  .seg button:hover { background: var(--l3-h); color: var(--t1); }
+  .seg button.active { background: var(--l3-h); border-color: var(--b1); color: var(--t1); font-weight: 600; }
+
+  .sq-btn {
+    width: var(--h-ctrl); height: var(--h-ctrl);
+    border-radius: var(--r-ctrl); border: 1px solid var(--b1);
+    background: var(--l3); color: var(--t2);
+    display: grid; place-items: center; flex-shrink: 0;
+  }
+  .sq-btn:hover { background: var(--l3-h); border-color: var(--b2); color: var(--t1); }
+  .sq-btn.ghost { background: transparent; border-color: transparent; }
+  .sq-btn.ghost:hover { background: var(--l3-h); border-color: var(--b1); }
+
+  .btn {
+    height: var(--h-ctrl); padding: 0 12px;
+    border-radius: var(--r-ctrl); border: 1px solid var(--b1);
+    background: var(--l3); color: var(--t1); font-weight: 500;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { background: var(--l3-h); border-color: var(--b2); }
+
+  /* Bento Body */
+  .body {
+    flex: 1; padding: var(--sp-2); gap: var(--sp-2);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .top-row { flex: 1; display: flex; gap: var(--sp-2); min-height: 0; overflow: hidden; }
+
+  .stage-tile {
+    flex: 1; min-width: 0;
+    background: var(--l1); border: 1px solid var(--b1); border-radius: var(--r-card);
+    padding: var(--sp-2); display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .stage-center { flex: 1; display: grid; place-items: center; }
+
+  .editor-tile {
+    flex: 1; min-width: 0;
+    background: var(--l2); border: 1px solid var(--b1); border-radius: var(--r-card);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .editor-head {
+    height: var(--h-bar); padding: 0 var(--sp-2);
+    border-bottom: 1px solid var(--b1);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  }
+  .editor-scroll {
+    flex: 1; overflow-y: auto; padding: var(--sp-2);
+    display: flex; flex-direction: column; gap: var(--sp-2);
+  }
+  .editor-scroll::-webkit-scrollbar { width: 8px; }
+  .editor-scroll::-webkit-scrollbar-thumb { background: var(--b2); border-radius: 4px; border: 2px solid var(--l2); }
+
+  .section { display: flex; flex-direction: column; gap: var(--sp-1); }
+  .sec-cap {
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--t3);
+  }
+
+  .field-row { display: flex; gap: var(--sp-1); align-items: center; }
+  .field {
+    flex: 1; height: var(--h-ctrl); padding: 0 12px;
+    border-radius: var(--r-ctrl); background: var(--l3); border: 1px solid var(--b1);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .field span:last-child { color: var(--t3); font-size: 11px; }
+
+  /* =========================================================================
+     ICON TILES (VERTICAL CARD vs HORIZONTAL ICON+LABEL)
+     ========================================================================= */
+  .icon-grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-1); }
+  .icon-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); }
+  .icon-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-1); }
+
+  .itile {
+    background: var(--l3);
+    border: 1px solid var(--b1);
+    border-radius: 8px;
+    color: var(--t2);
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.1s, border-color 0.1s;
+  }
+  .itile:hover { background: var(--l3-h); border-color: var(--b2); color: var(--t1); }
+  .itile.active { background: var(--l3-h); color: var(--t1); font-weight: 600; }
+
+  /* Vertical card style (like the reference mockup!) */
+  [data-card="vertical"] .itile {
+    height: 68px;
+    padding: 8px 6px;
+    flex-direction: column;
+    gap: 6px;
+  }
+  [data-card="vertical"] .itile .ilbl {
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  /* Compact horizontal side-icon style (keeps 32px symmetry!) */
+  [data-card="side"] .icon-grid-5,
+  [data-card="side"] .icon-grid-4 { grid-template-columns: repeat(3, 1fr); }
+  [data-card="side"] .itile {
+    height: 36px;
+    padding: 0 10px;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  [data-card="side"] .itile .ilbl { font-size: 12px; white-space: nowrap; }
+  [data-card="side"] .pat-swatch { width: 22px; height: 22px; border-radius: 4px; }
+  [data-card="side"] .itile .ivec { width: 18px; height: 18px; }
+
+  /* Selection style: Edge Bar (current Rust style) vs Hairline Ring (mockup style) */
+  [data-sel="bar"] .seg button.active::after,
+  [data-sel="bar"] .itile.active::after,
+  [data-sel="bar"] .swatch.active::after {
+    content: "";
+    position: absolute;
+    left: 6px; right: 6px; bottom: 0;
+    height: 2px;
+    background: var(--acc);
+  }
+  [data-sel="bar"] .rtile.active::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 6px; bottom: 6px;
+    width: 3px;
+    background: var(--acc);
+  }
+  [data-sel="bar"] .rtile.active { background: var(--l3-h); border-color: var(--b2); }
+
+  [data-sel="ring"] .seg button.active,
+  [data-sel="ring"] .itile.active,
+  [data-sel="ring"] .swatch.active,
+  [data-sel="ring"] .rtile.active {
+    border-color: var(--acc);
+    background: var(--l3-h);
+    color: var(--t1);
+  }
+
+  /* Live Pattern Swatch Square */
+  .pat-swatch {
+    width: 36px; height: 30px;
+    border-radius: 5px;
+    border: 1px solid var(--b2);
+    overflow: hidden;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  /* Swatches */
+  .swatch-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); }
+  [data-card="side"] .swatch-grid { grid-template-columns: repeat(2, 1fr); }
+
+  .swatch {
+    background: var(--l3); border: 1px solid var(--b1); border-radius: 8px;
+    cursor: pointer; position: relative; overflow: hidden;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .swatch:hover { background: var(--l3-h); border-color: var(--b2); }
+  [data-card="vertical"] .swatch { flex-direction: column; padding: 8px 6px; gap: 4px; }
+  [data-card="side"] .swatch { flex-direction: row; height: 32px; padding: 0 10px; gap: 8px; }
+  .sw-dot {
+    width: 24px; height: 24px; border-radius: 999px;
+    border: 1px solid var(--b2); flex-shrink: 0;
+  }
+  [data-card="side"] .sw-dot { width: 16px; height: 16px; }
+  .sw-name { font-size: 11px; font-weight: 600; color: var(--t1); }
+  .sw-hex { font-family: var(--font-mono); font-size: 10px; color: var(--t3); }
+
+  /* Slider & switch */
+  .sl { display: flex; flex-direction: column; gap: 6px; }
+  .sl-h { display: flex; justify-content: space-between; font-size: 12px; color: var(--t2); }
+  .sl-h b { font-family: var(--font-mono); font-size: 11px; color: var(--t1); }
+  .sl-t { height: 6px; border-radius: 999px; background: var(--l3); border: 1px solid var(--b1); overflow: hidden; }
+  .sl-f { height: 100%; background: var(--acc); }
+
+  .tog-row { height: 32px; display: flex; align-items: center; justify-content: space-between; }
+  .tog { width: 36px; height: 20px; border-radius: 999px; background: var(--b2); padding: 2px; display: flex; align-items: center; cursor: pointer; }
+  .tog.on { background: var(--acc); justify-content: flex-end; }
+  .tog i { width: 16px; height: 16px; border-radius: 999px; background: #FFF; display: block; }
+
+  /* Bottom 96px Roster Deck — FIXED CLIPPING (no right button overlap!) */
+  .roster-tile {
+    height: 96px; padding: 0 12px;
+    background: var(--l2); border: 1px solid var(--b1); border-radius: var(--r-card);
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+  }
+  .roster-filter {
+    width: 68px; height: 64px; border-radius: 6px;
+    background: var(--l3); border: 1px solid var(--b1);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    flex-shrink: 0;
+  }
+  .roster-arrow {
+    width: 32px; height: 64px; border-radius: 6px;
+    background: var(--l3); border: 1px solid var(--b1);
+    display: grid; place-items: center; color: var(--t2); flex-shrink: 0; font-size: 16px;
+  }
+  .roster-arrow:hover { background: var(--l3-h); color: var(--t1); }
+  .roster-viewport {
+    flex: 1; min-width: 0; height: 100%;
+    overflow: hidden; /* Fixes the overlap seen under > button in GPUI */
+    display: flex; align-items: center;
+  }
+  .roster-track {
+    display: flex; align-items: center; gap: 8px;
+    overflow-x: auto; scrollbar-width: none; width: 100%;
+  }
+  .roster-track::-webkit-scrollbar { display: none; }
+  .rtile {
+    width: 136px; height: 64px; padding: 0 12px;
+    border-radius: 6px; background: var(--l3); border: 1px solid var(--b1);
+    display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+    position: relative; overflow: hidden; cursor: pointer;
+  }
+  .rtile:hover { background: var(--l3-h); border-color: var(--b2); }
+  .rtile-name { font-size: 12px; font-weight: 600; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rtile-tag { font-size: 11px; color: var(--t3); }
+</style>
+</head>
+<body>
+<div class="harness">
+  <div class="meta-bar">
+    <div class="meta-group">
+      <strong>Panel Icons Preview</strong>
+      <span class="meta-lbl">Compare options before editing Rust:</span>
+    </div>
+    <div class="meta-group">
+      <span class="meta-lbl">Tile Layout</span>
+      <div class="seg-meta" id="seg-card">
+        <button class="active" data-card="vertical">Icon Above Label</button>
+        <button data-card="side">Icon + Label (36px)</button>
+      </div>
+      <span class="meta-lbl">Species</span>
+      <div class="seg-meta" id="seg-species">
+        <button class="active" data-species="avatar">Colored Avatar</button>
+        <button data-species="line">Monochrome Line</button>
+      </div>
+      <span class="meta-lbl">Selection</span>
+      <div class="seg-meta" id="seg-sel">
+        <button class="active" data-sel="bar">Edge Bar</button>
+        <button data-sel="ring">Accent Ring</button>
+      </div>
+      <div class="seg-meta" id="seg-theme">
+        <button class="active" data-theme="dark">Dark</button>
+        <button data-theme="light">Light</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame-wrap">
+    <div class="win">
+      <!-- 48px Header -->
+      <div class="topbar">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button class="pwr-btn" id="pwr-btn" title="Toggle overlay"></button>
+          <strong style="font-size:13px;">Cat Cursor</strong>
+        </div>
+        <div class="seg" id="act-bar"></div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button class="sq-btn ghost" title="Commands">🔍</button>
+          <button class="sq-btn ghost" title="Yarn">🧶</button>
+          <button class="sq-btn ghost" title="Theme">☀</button>
+          <div style="width:1px; height:16px; background:var(--b1);"></div>
+          <button class="sq-btn ghost">—</button>
+          <button class="sq-btn ghost">▢</button>
+          <button class="sq-btn ghost">✕</button>
+        </div>
+      </div>
+
+      <!-- Bento Body -->
+      <div class="body">
+        <div class="top-row">
+          <!-- Stage Tile -->
+          <div class="stage-tile">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+              <div>
+                <div style="font-size:20px; font-weight:700;" id="stage-name">Tuxedo</div>
+                <div style="font-size:12px; color:var(--t3);">Drag to turn · Change anything to start your own copy.</div>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button class="sq-btn" id="btn-prev">‹</button>
+                <button class="sq-btn" id="btn-next">›</button>
+                <button class="sq-btn" id="btn-rand">🎲</button>
+              </div>
+            </div>
+            <div class="stage-center" id="stage-cat"></div>
+            <div style="display:flex; align-items:center; justify-content:center; gap:8px; font-size:11px; color:var(--t3);">
+              <span style="width:6px; height:6px; border-radius:999px; background:var(--ok);"></span>
+              Ctrl+Alt+Shift+C · Overlay active
+            </div>
+          </div>
+
+          <!-- Editor Tile -->
+          <div class="editor-tile">
+            <div class="editor-head">
+              <div class="seg on-l2" id="tab-bar"></div>
+              <div style="display:flex; gap:8px;">
+                <button class="btn">Duplicate</button>
+                <button class="sq-btn" style="opacity:0.45;">🗑</button>
+              </div>
+            </div>
+            <div class="editor-scroll" id="editor-body"></div>
+          </div>
+        </div>
+
+        <!-- Bottom 96px Roster (clipped cleanly inside viewport!) -->
+        <div class="roster-tile">
+          <button class="roster-filter">
+            <strong style="font-size:12px;">All</strong>
+            <span style="font-size:11px; color:var(--t3);" id="roster-count">10</span>
+          </button>
+          <button class="roster-arrow" id="r-left">‹</button>
+          <div class="roster-viewport">
+            <div class="roster-track" id="roster-track"></div>
+          </div>
+          <button class="roster-arrow" id="r-right">›</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const COMPS = [
+    { id:"midnight", name:"Midnight", tag:"Classic", fur:"#121215", fur2:"#2A2A30", eye:"#E5B437", out:"#F4F1EC", acc:"#E5B437" },
+    { id:"marmalade", name:"Marmalade", tag:"Classic", fur:"#E27D32", fur2:"#B55219", eye:"#3DD68C", out:"#1C1410", acc:"#E27D32" },
+    { id:"tuxedo", name:"Tuxedo", tag:"Classic", fur:"#191B20", fur2:"#F5F2EB", eye:"#4ADE80", out:"#F4F1EC", acc:"#4ADE80" },
+    { id:"calico", name:"Calico", tag:"Classic", fur:"#F5EFE6", fur2:"#D97706", eye:"#D97706", out:"#272320", acc:"#D97706" },
+    { id:"siamese", name:"Siamese", tag:"Classic", fur:"#E8D8C3", fur2:"#4A3728", eye:"#38BDF8", out:"#3A2D25", acc:"#38BDF8" },
+    { id:"smoke", name:"Smoke", tag:"Classic", fur:"#6E7685", fur2:"#454C59", eye:"#FACC15", out:"#181B22", acc:"#EAB308" },
+    { id:"fox", name:"Fox", tag:"Classic", fur:"#D95D24", fur2:"#F5EFE6", eye:"#FDE047", out:"#231712", acc:"#EA580C" },
+    { id:"bunny", name:"Bunny", tag:"Classic", fur:"#F3F0EC", fur2:"#E8A0B0", eye:"#E85D75", out:"#2B2826", acc:"#E85D75" },
+    { id:"voltpaw", name:"Voltpaw", tag:"Hero ⚡", fur:"#4B2A9B", fur2:"#7C3AED", eye:"#38BDF8", out:"#FACC15", acc:"#8B5CF6" },
+    { id:"frostbun", name:"Frostbun", tag:"Hero ⚡", fur:"#E0F2FE", fur2:"#7DD3FC", eye:"#0284C7", out:"#38BDF8", acc:"#0EA5E9" }
+  ];
+
+  // Crisp 1.8px stroke inline SVGs (mirrors crates/catcursor-studio/src/assets.rs!)
+  const ico = (path, sz = 14) =>
+    `<svg class="ivec" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">${path}</svg>`;
+
+  const ACTS = [
+    { id:"walk", label:"Walk", svg: `<circle cx="13" cy="5" r="1.5"/><path d="M9 20l2-6 3 2 1 4M11 10l-3 3M11 10l3 2 3-1"/>` },
+    { id:"run", label:"Run", svg: `<circle cx="14" cy="5" r="1.5"/><path d="M5 18l4-3 3 2 3-3M9 12l4-2 3 2 2-2"/>` },
+    { id:"sit", label:"Sit", svg: `<path d="M9 4l1 4M15 4l-1 4M8 10a4 4 0 0 1 8 0v7a3 3 0 0 1-3 3h-2a3 3 0 0 1-3-3v-7z"/>` },
+    { id:"sleep", label:"Sleep", svg: `<path d="M19 14a7 7 0 1 1-9-9 5.5 5.5 0 0 0 9 9z"/><path d="M15 4h4l-4 4h4"/>` },
+    { id:"talk", label:"Talk", svg: `<path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="13" x2="13" y2="13"/>` },
+    { id:"play", label:"Play", svg: `<circle cx="12" cy="12" r="8"/><path d="M6.5 9c3.5 1.5 7.5 1.5 11 0M6 14c3.5 1.5 8 1.5 12-.5M10 4.5c1 4.5 1 10 0 15"/>` }
+  ];
+
+  const SPECIES = [
+    { id:"cat", label:"Cat", ear:`<path d="M12 22 L10 9 L21 17 Z"/><path d="M36 22 L38 9 L27 17 Z"/>`, line:`<path d="M5 10L4 4l5 3h6l5-3-1 6v5a5 5 0 0 1-5 5h-4a5 5 0 0 1-5-5v-5z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/>` },
+    { id:"fox", label:"Fox", ear:`<path d="M11 23 L7 6 L22 17 Z"/><path d="M37 23 L41 6 L26 17 Z"/>`, line:`<path d="M4 4l6 4h4l6-4-1 9-7 7-7-7-1-9z"/><circle cx="9.5" cy="12" r="1"/><circle cx="14.5" cy="12" r="1"/>` },
+    { id:"bunny", label:"Bunny", ear:`<ellipse cx="16" cy="12" rx="4.5" ry="10"/><ellipse cx="32" cy="12" rx="4.5" ry="10"/>`, line:`<ellipse cx="9" cy="6.5" rx="2.2" ry="4.5"/><ellipse cx="15" cy="6.5" rx="2.2" ry="4.5"/><circle cx="12" cy="15.5" r="5.5"/>` },
+    { id:"bear", label:"Bear", ear:`<circle cx="13" cy="15" r="5.5"/><circle cx="35" cy="15" r="5.5"/>`, line:`<circle cx="7" cy="7.5" r="2.8"/><circle cx="17" cy="7.5" r="2.8"/><circle cx="12" cy="13.5" r="6.2"/>` },
+    { id:"dog", label:"Dog", ear:`<ellipse cx="10" cy="24" rx="4.5" ry="9" transform="rotate(-18 10 24)"/><ellipse cx="38" cy="24" rx="4.5" ry="9" transform="rotate(18 38 24)"/>`, line:`<path d="M6 10c-2 1-3 4-2 6M18 10c2 1 3 4 2 6"/><circle cx="12" cy="13" r="6"/>` },
+    { id:"raccoon", label:"Raccoon", ear:`<path d="M12 22 L10 10 L20 17 Z"/><path d="M36 22 L38 10 L28 17 Z"/>`, line:`<path d="M5 10L4 5l5 3h6l5-3-1 5v4a6 6 0 0 1-12 0v-4z"/><path d="M6 13h12"/>` },
+    { id:"rock", label:"Rock", ear:``, line:`<polygon points="6,19 4,13 8,7 16,6 20,12 18,19"/>` },
+    { id:"rat", label:"Rat", ear:`<circle cx="12" cy="15" r="6"/><circle cx="36" cy="15" r="6"/>`, line:`<circle cx="6.5" cy="8.5" r="3"/><circle cx="17.5" cy="8.5" r="3"/><path d="M6 13a6 6 0 0 0 12 0"/>` },
+    { id:"picture", label:"Emoji", ear:``, line:`<circle cx="12" cy="12" r="8"/><path d="M8.5 14.5a4 4 0 0 0 7 0"/><circle cx="9.5" cy="10" r=".8"/><circle cx="14.5" cy="10" r=".8"/>` }
+  ];
+
+  const PATTERNS = [
+    { id:"solid", label:"Solid" },
+    { id:"tabby", label:"Tabby" },
+    { id:"tuxedo", label:"Tuxedo" },
+    { id:"patches", label:"Patches" },
+    { id:"points", label:"Points" },
+    { id:"spots", label:"Spots" },
+    { id:"suit", label:"Hero Suit" },
+    { id:"hood", label:"Hero Hood" }
+  ];
+
+  const ACCESSORIES = [
+    { id:"none", label:"None", svg:`<circle cx="12" cy="12" r="8"/><line x1="6.5" y1="6.5" x2="17.5" y2="17.5"/>` },
+    { id:"collar", label:"Collar", svg:`<ellipse cx="12" cy="10" rx="8" ry="3.5"/><circle cx="12" cy="16.5" r="3"/><circle cx="12" cy="16.5" r=".7"/>` },
+    { id:"bow", label:"Bow", svg:`<path d="M12 12L4 7v10l8-5zM12 12l8-5v10l-8-5z"/><circle cx="12" cy="12" r="2"/>` },
+    { id:"santa", label:"Santa", svg:`<path d="M4 17c1-6 6-11 11-11l3 5-2 2"/><rect x="3" y="16" width="14" height="4" rx="2"/><circle cx="19" cy="13" r="2"/>` },
+    { id:"cape", label:"Cape", svg:`<path d="M8 4h8l4 16-8-2-8 2L8 4z"/><path d="M9 7a3 3 0 0 0 6 0"/>` }
+  ];
+
+  const POWERS = [
+    { id:"none", label:"None", svg:`<circle cx="12" cy="12" r="8"/><line x1="6.5" y1="6.5" x2="17.5" y2="17.5"/>` },
+    { id:"lightning", label:"Volt", svg:`<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>` },
+    { id:"fire", label:"Fire", svg:`<path d="M12 2c2 4 6 6.5 6 11a6 6 0 1 1-12 0c0-2.5 1.2-4.5 2.5-6 0 2 1.2 3 2.5 3 .5-2.5 0-5 1-8z"/>` },
+    { id:"ice", label:"Ice", svg:`<line x1="12" y1="2" x2="12" y2="22"/><line x1="3.3" y1="7" x2="20.7" y2="17"/><line x1="20.7" y1="7" x2="3.3" y2="17"/>` },
+    { id:"quake", label:"Quake", svg:`<polyline points="2 14 6 14 8.5 7 12 18 15 10 17.5 14 22 14"/>` },
+    { id:"shadow", label:"Shadow", svg:`<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>` },
+    { id:"stars", label:"Stars", svg:`<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>` }
+  ];
+
+  const PTR_MODES = [
+    { id:"smart", label:"Smart Hide", svg:`<path d="M4 3l7.2 17 2.6-6.2L20 11.2 4 3z"/><path d="M17 17l3 3"/>` },
+    { id:"always", label:"Always Hide", svg:`<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><line x1="4" y1="4" x2="20" y2="20"/>` },
+    { id:"keep", label:"Keep Arrow", svg:`<path d="M4 3l7.2 17 2.6-6.2L20 11.2 4 3z"/>` }
+  ];
+
+  const TOYS = [
+    { id:"none", label:"None", svg:`<circle cx="12" cy="12" r="8"/><line x1="6.5" y1="6.5" x2="17.5" y2="17.5"/>` },
+    { id:"any", label:"Random", svg:`<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="15" r="1"/><circle cx="12" cy="12" r="1"/>` },
+    { id:"yarn", label:"Yarn", svg:`<circle cx="11" cy="12" r="7"/><path d="M5.5 9c3 1.5 8 1.5 11 0M5 13c3.5 1.5 8 1.5 11.5-.5M16 17c2 1.5 3.5 1 5-.5"/>` },
+    { id:"mouse", label:"Mouse", svg:`<ellipse cx="10" cy="13" rx="6" ry="4"/><circle cx="14" cy="9.5" r="2"/><path d="M16 14c2 0 4 1 4 3"/>` },
+    { id:"feather", label:"Feather", svg:`<path d="M20 4c-5 1-10 5-13 11l-3 5 5-3c6-3 10-8 11-13z"/><line x1="4" y1="20" x2="16" y2="8"/>` },
+    { id:"fish", label:"Fish", svg:`<path d="M3 12c3-5 8-6 13-2l5-4v12l-5-4c-5 4-10 3-13-2z"/><circle cx="8" cy="11.5" r=".8"/>` }
+  ];
+
+  let curId = "tuxedo";
+  let curAct = "walk";
+  let curTab = "style";
+  let curSpecies = "cat";
+  let curPattern = "tuxedo";
+  let curAcc = "bow";
+  let curPower = "none";
+  let curPtr = "smart";
+  let curToy = "yarn";
+  let overlayOn = true;
+
+  function patternSvg(id, c) {
+    const { fur, fur2, acc } = c;
+    if (id === "solid") return `<svg width="100%" height="100%" viewBox="0 0 36 30"><rect width="36" height="30" fill="${fur}"/></svg>`;
+    if (id === "tabby") return `<svg width="100%" height="100%" viewBox="0 0 36 30"><rect width="36" height="30" fill="${fur}"/><path d="M0 7l9 4 9-4 9 4 9-4v4l-9 4-9-4-9 4-9-4zM0 17l9 4 9-4 9 4 9-4v4l-9 4-9-4-9 4-9-4z" fill="${fur2}" opacity=".75"/></svg>`;
+    if (id === "tuxedo") return `<svg width="100%" height="100%" viewBox="0 0 36 30"><rect width="36" height="30" fill="${fur}"/><path d="M12 0h12l-3 18h4l-7 12-7-12h4z" fill="${fur2}"/></svg>`;
+    if (id === "patches") return `<svg width="100%" height="100%" viewBox="0 0 36 30"><rect width="36" height="30" fill="${fur}"/><circle cx="9" cy="9" r="9" fill="${fur2}"/><circle cx="29" cy="24" r="10" fill="${acc}" opacity=".85"/></svg>`;
+    if (id === "points") return `<svg width="100%" height="100%" viewBox="0 0 36 30"><rect width="36" height="30" fill="${fur}"/><circle cx="18" cy="15" r="9" fill="${fur2}" opacity=".9"/></svg>`;
+    if (id === "spots") return `<svg width="100%" height="100%" viewBox="0 0 36 30"><rect width="36" height="30" fill="${fur}"/><circle cx="8" cy="8" r="3" fill="${fur2}"/><circle cx="22" cy="7" r="2.6" fill="${fur2}"/><circle cx="30" cy="16" r="3.4" fill="${fur2}"/><circle cx="14" cy="20" r="3.2" fill="${fur2}"/><circle cx="25" cy="25" r="2.4" fill="${fur2}"/></svg>`;
+    if (id === "suit") return `<svg width="100%" height="100%" viewBox="0 0 36 30"><rect width="36" height="30" fill="${fur}"/><path d="M0 10h36v10H0z" fill="${acc}"/><rect x="6" y="13" width="9" height="4" rx="2" fill="#0E0E0E"/><rect x="21" y="13" width="9" height="4" rx="2" fill="#0E0E0E"/></svg>`;
+    return `<svg width="100%" height="100%" viewBox="0 0 36 30"><rect width="36" height="30" fill="${acc}"/><path d="M6 30c0-10 5-18 12-18s12 8 12 18z" fill="${fur}"/></svg>`;
+  }
+
+  function avatarSvg(c, earSvg = `<path d="M12 22 L10 9 L21 17 Z"/><path d="M36 22 L38 9 L27 17 Z"/>`, sz = 32) {
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 48 48" fill="none" style="flex-shrink:0;">
+      <g fill="${c.fur}" stroke="${c.out}" stroke-width="2.6" stroke-linejoin="round">${earSvg}</g>
+      <circle cx="24" cy="27" r="14" fill="${c.fur}" stroke="${c.out}" stroke-width="2.6"/>
+      <circle cx="19" cy="27" r="2.7" fill="${c.eye}"/><circle cx="29" cy="27" r="2.7" fill="${c.eye}"/>
+      <circle cx="19" cy="27" r="1.2" fill="#0D0C0B"/><circle cx="29" cy="27" r="1.2" fill="#0D0C0B"/>
+    </svg>`;
+  }
+
+  function stageCatSvg(c) {
+    return `<svg width="240" height="240" viewBox="0 0 120 120" fill="none">
+      <path d="M84 74 C98 62, 100 32, 92 22 C88 18, 84 24, 86 38 C87 52, 82 62, 76 68" fill="${c.fur}" stroke="${c.out}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="34" y="58" width="46" height="40" rx="18" fill="${c.fur}" stroke="${c.out}" stroke-width="4.5"/>
+      <path d="M34 46 L30 22 L50 36 Z" fill="${c.fur}" stroke="${c.out}" stroke-width="4.5" stroke-linejoin="round"/>
+      <path d="M74 46 L78 22 L58 36 Z" fill="${c.fur}" stroke="${c.out}" stroke-width="4.5" stroke-linejoin="round"/>
+      <ellipse cx="54" cy="50" rx="24" ry="20" fill="${c.fur}" stroke="${c.out}" stroke-width="4.5"/>
+      <circle cx="45" cy="51" r="4.5" fill="${c.eye}"/><circle cx="62" cy="51" r="4.5" fill="${c.eye}"/>
+      <circle cx="45" cy="51" r="2" fill="#0D0C0B"/><circle cx="62" cy="51" r="2" fill="#0D0C0B"/>
+    </svg>`;
+  }
+
+  function render() {
+    const c = COMPS.find(x => x.id === curId) || COMPS[2];
+    const modeSpecies = document.documentElement.dataset.species;
+    document.documentElement.style.setProperty("--acc", c.acc);
+
+    // Header
+    const pwr = document.getElementById("pwr-btn");
+    pwr.classList.toggle("off", !overlayOn);
+    pwr.innerHTML = `${avatarSvg(c, undefined, 22)}<span class="pwr-dot"></span>`;
+    pwr.onclick = () => { overlayOn = !overlayOn; render(); };
+
+    document.getElementById("act-bar").innerHTML = ACTS.map(a =>
+      `<button class="${a.id===curAct?'active':''}" data-act="${a.id}">${ico(a.svg, 14)}<span>${a.label}</span></button>`
+    ).join("");
+
+    // Stage
+    document.getElementById("stage-name").textContent = c.name;
+    document.getElementById("stage-cat").innerHTML = stageCatSvg(c);
+
+    // Editor Tabs
+    document.getElementById("tab-bar").innerHTML = [
+      { id:"style", label:"Style" },
+      { id:"shape", label:"Shape" },
+      { id:"cursor", label:"Cursor" }
+    ].map(t => `<button class="${t.id===curTab?'active':''}" data-tab="${t.id}">${t.label}</button>`).join("");
+
+    // Editor Body
+    const body = document.getElementById("editor-body");
+    if (curTab === "style") {
+      body.innerHTML = `
+        <div class="section">
+          <div class="sec-cap">Identity</div>
+          <div class="field-row">
+            <div class="field"><strong>${c.name}</strong><span>Name</span></div>
+            <div class="field"><strong>MEOW!</strong><span>Says</span></div>
+            <button class="sq-btn" style="color:var(--acc);">${ico(`<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>`, 14)}</button>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="sec-cap">Character</div>
+          <div class="icon-grid-5">
+            ${SPECIES.map(s => `
+              <button class="itile ${s.id===curSpecies?'active':''}" data-sp="${s.id}">
+                ${modeSpecies === "avatar"
+                  ? avatarSvg(c, s.ear, document.documentElement.dataset.card === "side" ? 20 : 30)
+                  : ico(s.line, document.documentElement.dataset.card === "side" ? 16 : 24)}
+                <span class="ilbl">${s.label}</span>
+              </button>`).join("")}
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="sec-cap">Coat Pattern</div>
+          <div class="icon-grid-4">
+            ${PATTERNS.map(p => `
+              <button class="itile ${p.id===curPattern?'active':''}" data-pat="${p.id}">
+                <div class="pat-swatch">${patternSvg(p.id, c)}</div>
+                <span class="ilbl">${p.label}</span>
+              </button>`).join("")}
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="sec-cap">Coat Colours</div>
+          <div class="swatch-grid">
+            ${[
+              ["Main", c.fur], ["Second", c.fur2], ["Eyes", c.eye], ["Outline", c.out],
+              ["Pupils", "#0A0A0A"], ["Inner ear", "#2A2422"], ["Power", c.acc], ["Accessory", "#D8392F"]
+            ].map(([n, hex], i) => `
+              <button class="swatch ${i===0?'active':''}">
+                <span class="sw-dot" style="background:${hex};"></span>
+                <span class="sw-name">${n}</span>
+                <span class="sw-hex">${hex}</span>
+              </button>`).join("")}
+          </div>
+        </div>
+      `;
+    } else if (curTab === "shape") {
+      body.innerHTML = `
+        <div class="section">
+          <div class="sec-cap">Costumes &amp; Accessories</div>
+          <div class="icon-grid-5">
+            ${ACCESSORIES.map(a => `
+              <button class="itile ${a.id===curAcc?'active':''}" data-acc="${a.id}">
+                ${ico(a.svg, 22)}
+                <span class="ilbl">${a.label}</span>
+              </button>`).join("")}
+          </div>
+        </div>
+        <div class="section">
+          <div class="sec-cap">Super Powers</div>
+          <div class="icon-grid-4">
+            ${POWERS.map(p => `
+              <button class="itile ${p.id===curPower?'active':''}" data-pow="${p.id}">
+                ${ico(p.svg, 22)}
+                <span class="ilbl">${p.label}</span>
+              </button>`).join("")}
+          </div>
+        </div>
+        <div class="section">
+          <div class="sec-cap">Proportions</div>
+          <div class="sl"><div class="sl-h"><span>Body size</span><b>100%</b></div><div class="sl-t"><div class="sl-f" style="width:52%;"></div></div></div>
+          <div class="sl"><div class="sl-h"><span>Head size</span><b>100%</b></div><div class="sl-t"><div class="sl-f" style="width:48%;"></div></div></div>
+          <div class="sl"><div class="sl-h"><span>Ears</span><b>105%</b></div><div class="sl-t"><div class="sl-f" style="width:62%;"></div></div></div>
+          <div class="sl"><div class="sl-h"><span>Tail</span><b>110%</b></div><div class="sl-t"><div class="sl-f" style="width:70%;"></div></div></div>
+        </div>
+      `;
+    } else {
+      body.innerHTML = `
+        <div class="section">
+          <div class="sec-cap">System Pointer Mode</div>
+          <div class="icon-grid-3">
+            ${PTR_MODES.map(m => `
+              <button class="itile ${m.id===curPtr?'active':''}" data-ptr="${m.id}">
+                ${ico(m.svg, 22)}
+                <span class="ilbl">${m.label}</span>
+              </button>`).join("")}
+          </div>
+        </div>
+        <div class="section">
+          <div class="sec-cap">Idle Toy</div>
+          <div class="icon-grid-3">
+            ${TOYS.map(t => `
+              <button class="itile ${t.id===curToy?'active':''}" data-toy="${t.id}">
+                ${ico(t.svg, 22)}
+                <span class="ilbl">${t.label}</span>
+              </button>`).join("")}
+          </div>
+        </div>
+        <div class="section">
+          <div class="sec-cap">Behaviour</div>
+          <div class="tog-row"><span>Sound effects</span><div class="tog on"><i></i></div></div>
+          <div class="tog-row"><span>Hide while typing</span><div class="tog on"><i></i></div></div>
+          <div class="tog-row"><span>Allow naps</span><div class="tog on"><i></i></div></div>
+        </div>
+      `;
+    }
+
+    // Bottom Roster (exact clean small-tile icons!)
+    document.getElementById("roster-count").textContent = COMPS.length;
+    document.getElementById("roster-track").innerHTML = COMPS.map(x => `
+      <div class="rtile ${x.id===curId?'active':''}" data-id="${x.id}">
+        ${avatarSvg(x, undefined, 34)}
+        <div style="min-width:0;">
+          <div class="rtile-name">${x.name}</div>
+          <div class="rtile-tag">${x.tag}</div>
+        </div>
+      </div>`).join("");
+
+    // Bind dynamic clicks
+    body.querySelectorAll("[data-sp]").forEach(b => b.onclick = () => { curSpecies = b.dataset.sp; render(); });
+    body.querySelectorAll("[data-pat]").forEach(b => b.onclick = () => { curPattern = b.dataset.pat; render(); });
+    body.querySelectorAll("[data-acc]").forEach(b => b.onclick = () => { curAcc = b.dataset.acc; render(); });
+    body.querySelectorAll("[data-pow]").forEach(b => b.onclick = () => { curPower = b.dataset.pow; render(); });
+    body.querySelectorAll("[data-ptr]").forEach(b => b.onclick = () => { curPtr = b.dataset.ptr; render(); });
+    body.querySelectorAll("[data-toy]").forEach(b => b.onclick = () => { curToy = b.dataset.toy; render(); });
+    document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => { curAct = b.dataset.act; render(); });
+    document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { curTab = b.dataset.tab; render(); });
+    document.querySelectorAll("[data-id]").forEach(b => b.onclick = () => { curId = b.dataset.id; render(); });
+  }
+
+  // Harness controls
+  document.querySelectorAll("#seg-card button").forEach(b => b.onclick = () => {
+    document.documentElement.dataset.card = b.dataset.card;
+    document.querySelectorAll("#seg-card button").forEach(x => x.classList.toggle("active", x === b));
+    render();
+  });
+  document.querySelectorAll("#seg-species button").forEach(b => b.onclick = () => {
+    document.documentElement.dataset.species = b.dataset.species;
+    document.querySelectorAll("#seg-species button").forEach(x => x.classList.toggle("active", x === b));
+    render();
+  });
+  document.querySelectorAll("#seg-sel button").forEach(b => b.onclick = () => {
+    document.documentElement.dataset.sel = b.dataset.sel;
+    document.querySelectorAll("#seg-sel button").forEach(x => x.classList.toggle("active", x === b));
+  });
+  document.querySelectorAll("#seg-theme button").forEach(b => b.onclick = () => {
+    document.documentElement.dataset.theme = b.dataset.theme;
+    document.querySelectorAll("#seg-theme button").forEach(x => x.classList.toggle("active", x === b));
+  });
+
+  document.getElementById("btn-prev").onclick = () => {
+    const i = COMPS.findIndex(x => x.id === curId);
+    curId = COMPS[(i - 1 + COMPS.length) % COMPS.length].id; render();
+  };
+  document.getElementById("btn-next").onclick = () => {
+    const i = COMPS.findIndex(x => x.id === curId);
+    curId = COMPS[(i + 1) % COMPS.length].id; render();
+  };
+  document.getElementById("btn-rand").onclick = () => {
+    curId = COMPS[Math.floor(Math.random() * COMPS.length)].id; render();
+  };
+  document.getElementById("r-left").onclick = () => document.getElementById("roster-track").scrollBy({ left: -280, behavior: "smooth" });
+  document.getElementById("r-right").onclick = () => document.getElementById("roster-track").scrollBy({ left: 280, behavior: "smooth" });
+
+  render();
+</script>
+</body>
+</html>

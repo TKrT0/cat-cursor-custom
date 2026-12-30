@@ -313,6 +313,18 @@ pub fn make_gpui_avatar(style: &Style, size: usize) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec![Frame::new(img)]))
 }
 
+/// Convert grayscale dimmed RGBA8 to GPUI's BGRA8 RenderImage (for OFF state icon).
+pub fn make_gpui_avatar_gray(style: &Style, size: usize) -> Arc<RenderImage> {
+    let mut px = render_avatar_rgba(style, size, true, None);
+    for chunk in px.chunks_exact_mut(4) {
+        chunk[3] = ((chunk[3] as u16 * 140) / 255) as u8;
+        chunk.swap(0, 2); // RGBA -> BGRA for GPUI RenderImage
+    }
+    let img = RgbaImage::from_raw(size as u32, size as u32, px)
+        .unwrap_or_else(|| RgbaImage::new(size as u32, size as u32));
+    Arc::new(RenderImage::new(smallvec![Frame::new(img)]))
+}
+
 /// Generate ksni::Icon (ARGB32 big-endian) for the KDE Plasma system tray.
 #[cfg(target_os = "linux")]
 pub fn make_tray_icon(style: &Style, enabled: bool, muted: bool, size: usize) -> ksni::Icon {
