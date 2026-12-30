@@ -11,9 +11,7 @@ mod evdev_input;
 #[cfg(all(target_os = "linux", feature = "layer-shell"))]
 mod hyprland_ipc;
 #[cfg(all(target_os = "linux", feature = "layer-shell"))]
-mod layer_backend;
-#[cfg(all(target_os = "linux", feature = "layer-shell"))]
-mod layer_fx;
+mod layer;
 #[cfg_attr(target_os = "windows", path = "win_backend.rs")]
 #[cfg_attr(target_os = "linux", path = "backend.rs")]
 mod kwin;

@@ -4,7 +4,7 @@
 #[cfg(feature = "kwin")]
 use crate::kwin_dbus;
 #[cfg(feature = "layer-shell")]
-use crate::layer_backend;
+use crate::layer;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
@@ -12,7 +12,7 @@ pub use crate::kwin_dbus::{handle_single_instance, KWinEvent};
 
 enum LinuxBackend {
     #[cfg(feature = "layer-shell")]
-    LayerShell(Arc<layer_backend::LayerShellBridge>),
+    LayerShell(Arc<layer::LayerShellBridge>),
     #[cfg(feature = "kwin")]
     KWin(Arc<kwin_dbus::KWinBridge>),
 }
@@ -31,9 +31,9 @@ impl KWinBridge {
             let prefer_layer_shell =
                 has_hyprland || std::env::var_os("KDE_FULL_SESSION").is_none();
             if prefer_layer_shell {
-                if let Some(layer) = layer_backend::LayerShellBridge::try_new(events_tx.clone()) {
+                if let Some(layer_b) = layer::LayerShellBridge::try_new(events_tx.clone()) {
                     return Arc::new(Self {
-                        inner: LinuxBackend::LayerShell(layer),
+                        inner: LinuxBackend::LayerShell(layer_b),
                     });
                 }
             }
@@ -49,10 +49,10 @@ impl KWinBridge {
 
         #[cfg(all(feature = "layer-shell", not(feature = "kwin")))]
         {
-            let layer = layer_backend::LayerShellBridge::try_new(events_tx)
+            let layer_b = layer::LayerShellBridge::try_new(events_tx)
                 .expect("wlr-layer-shell compositor not available");
             return Arc::new(Self {
-                inner: LinuxBackend::LayerShell(layer),
+                inner: LinuxBackend::LayerShell(layer_b),
             });
         }
     }
