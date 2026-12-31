@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#C23A54"/>
+      <stop offset="100%" stop-color="#8E2239"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded squircle app badge (pure SVG Tiny 1.2 compatible for QtSvg/Plasma) -->
+  <rect x="8" y="8" width="112" height="112" rx="28" ry="28" fill="url(#bg)"/>
+  <rect x="10" y="10" width="108" height="108" rx="26" ry="26" fill="none" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="2"/>
+  <!-- Soft offset drop shadow (no SVG filter required) -->
+  <path d="M 33 59 L 26 29 Q 25 24 31 27 L 51 42 Q 64 39 77 42 L 97 27 Q 103 24 102 29 L 95 59 C 101 69 101 85 91 95 C 81 104 47 104 37 95 C 27 85 27 69 33 59 Z"
+        fill="#000000" fill-opacity="0.25"/>
+  <!-- Cat head silhouette with crisp white sticker rim -->
+  <path d="M 33 56 L 26 26 Q 25 21 31 24 L 51 39 Q 64 36 77 39 L 97 24 Q 103 21 102 26 L 95 56 C 101 66 101 82 91 92 C 81 101 47 101 37 92 C 27 82 27 66 33 56 Z"
+        fill="#141418" stroke="#FAFAF7" stroke-width="5.5" stroke-linejoin="round"/>
+  <!-- Inner ears -->
+  <path d="M 35 48 L 32 31 L 46 42 Z" fill="#F09AA8" fill-opacity="0.80"/>
+  <path d="M 93 48 L 96 31 L 82 42 Z" fill="#F09AA8" fill-opacity="0.80"/>
+  <!-- Warm amber eyes -->
+  <ellipse cx="48" cy="67" rx="8.5" ry="9.5" fill="#F2B830"/>
+  <ellipse cx="80" cy="67" rx="8.5" ry="9.5" fill="#F2B830"/>
+  <!-- Pupils -->
+  <ellipse cx="48" cy="67.5" rx="5.2" ry="6.4" fill="#101014"/>
+  <ellipse cx="80" cy="67.5" rx="5.2" ry="6.4" fill="#101014"/>
+  <!-- Eye glints -->
+  <circle cx="45.2" cy="63.8" r="2.3" fill="#FFFFFF"/>
+  <circle cx="77.2" cy="63.8" r="2.3" fill="#FFFFFF"/>
+  <!-- Cute pink nose -->
+  <ellipse cx="64" cy="77" rx="4.2" ry="2.8" fill="#F08A9B"/>
+  <!-- Crisp cursor arrow accent in bottom-right -->
+  <path d="M 88 80 L 88 109 L 95.5 101.8 L 101.5 113 L 106.5 110.2 L 100.5 99 L 110.5 98 Z"
+        fill="#FFFFFF" stroke="#141418" stroke-width="3" stroke-linejoin="round"/>
+</svg>

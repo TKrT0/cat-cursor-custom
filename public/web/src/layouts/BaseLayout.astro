@@ -1,0 +1,116 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+  noindex?: boolean;
+}
+
+const {
+  title = 'Cat Cursor Custom | Native Cross-Platform Cursor Companion',
+  description = 'An ultra-lightweight, GPU-accelerated animal and superhero cursor companion built in Rust for Linux (Hyprland, KDE Plasma 6) and Windows 10/11.',
+  noindex = false,
+} = Astro.props;
+
+const base = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const siteOrigin = Astro.site?.toString().replace(/\/$/, '') ?? 'https://tkrt0.github.io';
+const canonicalUrl = new URL(Astro.url.pathname, siteOrigin).toString();
+const ogImageUrl = `${siteOrigin}${base}images/studio-dark-hero.png`;
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Cat Cursor Custom',
+  alternateName: 'CATCC',
+  description,
+  url: `${siteOrigin}${base}`,
+  downloadUrl: 'https://github.com/TKrT0/cat-cursor-custom/releases/latest',
+  codeRepository: 'https://github.com/TKrT0/cat-cursor-custom',
+  applicationCategory: 'DesktopEnhancementApplication',
+  operatingSystem: 'Windows 10, Windows 11, Linux (Hyprland, KDE Plasma 6, Arch Linux)',
+  license: 'https://github.com/TKrT0/cat-cursor-custom/blob/main/LICENSE',
+  image: ogImageUrl,
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+};
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content={description} />
+    <meta
+      name="keywords"
+      content="Cat Cursor Custom, CATCC, desktop pet, cursor companion, Windows desktop pet, Linux Hyprland cursor companion, KDE Plasma 6 effect, Rust desktop pet, open source"
+    />
+    <meta name="author" content="TKrT0" />
+    <meta
+      name="robots"
+      content={noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large, max-snippet:-1'}
+    />
+    <link rel="canonical" href={canonicalUrl} />
+
+    <!-- Android / Mobile Chrome & PWA meta -->
+    <meta name="theme-color" content="#FFFFFF" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="CATCC" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+    <!-- Complete Favicon & Icon Suite -->
+    <link rel="icon" type="image/svg+xml" href={`${base}favicon.svg`} />
+    <link rel="icon" type="image/png" sizes="32x32" href={`${base}favicon-32x32.png`} />
+    <link rel="icon" sizes="any" href={`${base}favicon.ico`} />
+    <link rel="apple-touch-icon" sizes="180x180" href={`${base}apple-touch-icon.png`} />
+    <link rel="manifest" href={`${base}site.webmanifest`} />
+
+    <!-- Open Graph / Social Sharing -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Cat Cursor Custom" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="800" />
+    <meta
+      property="og:image:alt"
+      content="Cat Cursor Custom Atelier Studio showing a live GPU-rendered companion preview"
+    />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
+    <meta
+      name="twitter:image:alt"
+      content="Cat Cursor Custom Atelier Studio showing a live GPU-rendered companion preview"
+    />
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    {!noindex && (
+      <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    )}
+
+    <title>{title}</title>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
