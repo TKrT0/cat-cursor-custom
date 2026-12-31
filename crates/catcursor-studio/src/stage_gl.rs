@@ -1,12 +1,16 @@
 use crate::avatar::make_gpui_avatar;
 use catcursor_core::engine::{CatConfig, CatEngine, CatMouseInput};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use catcursor_core::rig::{CANVAS_H, CANVAS_W};
 use catcursor_core::style::{Animal, Style};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use glow::HasContext;
 use gpui::RenderImage;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use image::{Frame, RgbaImage};
 #[cfg(target_os = "linux")]
 use khronos_egl as egl;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use smallvec::smallvec;
 #[cfg(target_os = "windows")]
 use std::ffi::CString;
