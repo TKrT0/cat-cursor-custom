@@ -6,12 +6,58 @@
 
 use std::f32::consts::PI;
 
-use crate::engine::CatFrameOut;
+use crate::engine::{CatFrameOut, CatToySpot};
 use crate::pose::Act;
 use crate::rig::CANVAS_H;
 
 /// Pixel dimensions (width and height) of the rendered desktop yarn ball sprite.
 pub const YARN_TEX_SIZE: usize = 64;
+
+/// Maximum decoded dimension (width or height) for user-supplied custom picture stickers so
+/// multi-megapixel PNG/JPEG files cannot trigger OOM spikes across Linux, Windows, or macOS.
+pub const MAX_STICKER_TEX_DIM: u32 = 256;
+
+/// Logical screen-space (Y-down) placement of an active idle toy (`Yarn`, `Mouse`, `Feather`,
+/// `Fish`), ready to render by any 2D backend without repeating canvas Y-up → screen Y-down math.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToyScreenPose {
+    pub x: f32,
+    pub y: f32,
+    pub shadow_x: f32,
+    pub shadow_y: f32,
+    pub scale: f32,
+    pub far: f32,
+    pub turn: f32,
+    pub back: bool,
+    pub behind_cat: bool,
+    pub alpha: f32,
+    pub toy_id: u32,
+    pub time: f32,
+}
+
+/// Projects `CatToySpot` (canvas Y-up `0..220`) into logical screen-space Y-down coordinates.
+pub fn project_toy_screen(frame: &CatFrameOut, toy: &CatToySpot) -> Option<ToyScreenPose> {
+    if toy.show <= 0.02 || toy.toy_id == 0 || frame.alpha <= 0.005 {
+        return None;
+    }
+    let sc = frame.scale.max(0.25);
+    let ql = frame.quad_left as f32;
+    let qt = frame.quad_top as f32;
+    Some(ToyScreenPose {
+        x: ql + toy.x * sc,
+        y: qt + (CANVAS_H - toy.y) * sc,
+        shadow_x: ql + toy.shadow_x * sc,
+        shadow_y: qt + (CANVAS_H - toy.shadow_y) * sc,
+        scale: sc,
+        far: toy.far,
+        turn: toy.turn,
+        back: toy.back != 0,
+        behind_cat: toy.behind_cat != 0,
+        alpha: (toy.show * frame.alpha).clamp(0.0, 1.0),
+        toy_id: toy.toy_id,
+        time: toy.time,
+    })
+}
 
 /// Declarative 2D FX drawing primitive in local FX box coordinates (origin top-left, Y-down,
 /// 160×120 logical canvas centered above the companion's ears).

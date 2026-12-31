@@ -15,8 +15,12 @@ struct Spark {
     shape: vec4<f32>,
 };
 
+struct SparkBuffer {
+    data: array<Spark, 192>,
+};
+
 @group(0) @binding(0) var<uniform> params: SparkParams;
-@group(0) @binding(1) var<storage, read> sparks: array<Spark>;
+@group(0) @binding(1) var<uniform> sparks: SparkBuffer;
 
 struct VsIn {
     @location(0) position: vec2<f32>,
@@ -33,8 +37,8 @@ struct VsOut {
 
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
-    let idx = u32(in.texcoord.x + 0.5);
-    let sp = sparks[idx];
+    let idx = min(u32(in.texcoord.x + 0.5), 191u);
+    let sp = sparks.data[idx];
     var out: VsOut;
     out.v_world = in.position;
     out.v_ab = sp.ab;

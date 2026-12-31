@@ -4,11 +4,15 @@ pub mod follower;
 pub mod fx2d;
 pub mod json;
 pub mod math;
+pub mod metrics;
+pub mod perch;
 pub mod pose;
 pub mod powers;
 pub mod rig;
+pub mod secondary;
 pub mod sticker;
 pub mod style;
+pub mod swarm;
 pub mod toys;
 pub mod yarn;
 
@@ -561,5 +565,182 @@ mod tests {
             .events()
             .iter()
             .any(|e| matches!(e, crate::engine::EngineEvent::YarnChanged { present: true })));
+    }
+
+    #[test]
+    fn deterministic_replay_reduced_motion_metrics_and_toy_projection() {
+        use crate::engine::{CatConfig, CatEngine, CatMouseInput};
+        use crate::fx2d::project_toy_screen;
+
+        // 1. Deterministic seeded replay produces bit-identical output
+        let trace: Vec<(f64, CatMouseInput)> = (0..120)
+            .map(|i| {
+                let t = (i as f64) / 60.0;
+                (
+                    1.0 / 60.0,
+                    CatMouseInput {
+                        screen_x: 500.0 + 180.0 * (t * 3.0).sin(),
+                        screen_y: 400.0 + 90.0 * (t * 2.0).cos(),
+                        left_clicks: if i == 30 { 1 } else { 0 },
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect();
+
+        let run_trace = |seed: u64| {
+            let mut e = CatEngine::with_seed(seed);
+            e.jump(500.0, 400.0);
+            let mut last = e.step(1.0 / 60.0, CatMouseInput::default());
+            for &(dt, inp) in &trace {
+                last = e.step(dt, inp);
+            }
+            (last.quad_left, last.quad_top, last.prim_count, last.dirty_rect)
+        };
+        assert_eq!(run_trace(777), run_trace(777));
+
+        // 2. Reduced motion suppresses superhero sparks & converts violent shake to Purr
+        let mut e = CatEngine::with_seed(99);
+        assert!(e.set_style_by_id("voltpaw"));
+        e.set_reduced_motion(true);
+        e.jump(500.0, 500.0);
+        let mut saw_fall = false;
+        let mut saw_purr = false;
+        for i in 0..100 {
+            let t = (i as f64) / 60.0;
+            let out = e.step(
+                1.0 / 60.0,
+                CatMouseInput {
+                    screen_x: 500.0 + 160.0 * (t * 2.0 * std::f64::consts::PI * 4.0).sin(),
+                    screen_y: 500.0,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(out.spark_count, 0, "reduced motion must suppress hero sparks");
+            if out.act == Act::Fall as u32 {
+                saw_fall = true;
+            }
+            if out.act == Act::Purr as u32 {
+                saw_purr = true;
+            }
+            e.record_step_us(10 + (i % 15), &out);
+        }
+        assert!(!saw_fall && saw_purr, "violent shake under reduced motion should purr, not fall");
+
+        // 3. Rolling metrics ring buffer summary
+        let summary = e.metrics().summary();
+        assert_eq!(summary.samples, 64);
+        assert!(summary.avg_us >= 10.0 && summary.max_us <= 24);
+        assert!(summary.p95_us >= 20);
+
+        // 4. Toy screen-space projection flips canvas Y-up to screen Y-down cleanly
+        let mut toy_eng = CatEngine::with_seed(12);
+        toy_eng.set_config(CatConfig {
+            toy: Plaything::Fish as u32,
+            ..Default::default()
+        });
+        toy_eng.set_preview_mode(true);
+        toy_eng.preview_act(Act::Play);
+        let mut projected = None;
+        for _ in 0..60 {
+            let f = toy_eng.step(1.0 / 60.0, CatMouseInput::default());
+            let spot = toy_eng.toy_spot();
+            if let Some(p) = project_toy_screen(&f, &spot) {
+                projected = Some(p);
+                break;
+            }
+        }
+        let pose = projected.expect("expected active toy screen projection");
+        assert_eq!(pose.toy_id, Plaything::Fish as u32);
+        assert!(pose.alpha > 0.0 && pose.x.is_finite() && pose.y.is_finite());
+    }
+
+    #[test]
+    fn secondary_verlet_two_bone_ik_perch_swarm_and_header_parity() {
+        use crate::engine::{CatEngine, CatMouseInput, WindowRect};
+        use crate::math::V3;
+        use crate::secondary::{solve_two_bone_ik, SecondaryState};
+        use crate::swarm::{DesktopToy, DesktopToyKind, SwarmWorld, MAX_SWARM_PETS};
+
+        // 1. Analytic 2-bone IK preserves exact bone lengths (l1, l2)
+        let root = V3::new(0.0, 0.0, 20.0);
+        let target = V3::new(10.0, 0.0, 0.0);
+        let l1 = 14.0;
+        let l2 = 14.0;
+        let elbow = solve_two_bone_ik(root, target, l1, l2, V3::new(-1.0, 0.0, 0.0));
+        assert!(((elbow - root).length() - l1).abs() < 1e-3);
+        assert!(((target - elbow).length() - l2).abs() < 1e-3);
+
+        // 2. Secondary Verlet physics stays finite & bounded under extreme turns
+        let mut sec = SecondaryState::new();
+        for i in 0..120 {
+            let t = (i as f64) / 60.0;
+            sec.step(
+                1.0 / 60.0,
+                500.0 + 400.0 * (t * 6.0).sin(),
+                400.0 + 300.0 * (t * 5.0).cos(),
+                (t as f32) * 8.0,
+                14.0,
+            );
+            let off = sec.tail_tip_offset();
+            assert!(off.x.is_finite() && off.y.is_finite() && off.z.is_finite());
+            assert!(off.length() < 30.0);
+        }
+
+        // 3. Window-edge perching snaps onto top titlebar ledge when idle near window top
+        assert_eq!(std::mem::size_of::<WindowRect>(), 40);
+        let mut eng = CatEngine::with_seed(55);
+        eng.jump(400.0, 208.0);
+        eng.set_windows(&[WindowRect::new(200.0, 200.0, 800.0, 600.0, true)]);
+        for _ in 0..45 {
+            let _ = eng.step(
+                1.0 / 60.0,
+                CatMouseInput {
+                    screen_x: 400.0,
+                    screen_y: 208.0,
+                    ..Default::default()
+                },
+            );
+        }
+        assert_eq!(
+            eng.perched_window(),
+            Some(WindowRect::new(200.0, 200.0, 800.0, 600.0, true))
+        );
+
+        // 4. Multi-companion SwarmWorld (4 simultaneous pets + shared desktop toys)
+        let mut world = SwarmWorld::with_seed(101);
+        let builtins = Style::builtins();
+        for i in 1..MAX_SWARM_PETS {
+            assert!(world.add_companion(builtins[i].clone(), 400.0, 400.0).is_some());
+        }
+        assert!(world.add_companion(builtins[0].clone(), 400.0, 400.0).is_none());
+        world.spawn_toy(DesktopToy::spawn(DesktopToyKind::BouncyBall, 300.0, 300.0, 400.0, -250.0));
+        world.spawn_toy(DesktopToy::spawn(DesktopToyKind::LaserDot, 600.0, 400.0, 0.0, 0.0));
+        let frames = world.step_all(
+            1.0 / 60.0,
+            CatMouseInput {
+                screen_x: 640.0,
+                screen_y: 420.0,
+                ..Default::default()
+            },
+        );
+        assert_eq!(frames.len(), MAX_SWARM_PETS);
+        assert!(frames.iter().all(|f| f.prim_count > 0));
+
+        // 5. Automated C ABI header parity check: every `cat_engine_*` fn in ffi.rs exists in catcursor_core.h
+        let ffi_src = include_str!("ffi.rs");
+        let hdr_src = include_str!("../include/catcursor_core.h");
+        for line in ffi_src.lines() {
+            if let Some(rest) = line.trim().strip_prefix("pub unsafe extern \"C\" fn ")
+                .or_else(|| line.trim().strip_prefix("pub extern \"C\" fn "))
+            {
+                if let Some(sym) = rest.split('(').next() {
+                    assert!(
+                        hdr_src.contains(sym),
+                        "FFI symbol `{sym}` in src/ffi.rs is missing from include/catcursor_core.h"
+                    );
+                }
+            }
+        }
     }
 }

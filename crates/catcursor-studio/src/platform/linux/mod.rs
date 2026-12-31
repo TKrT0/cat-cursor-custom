@@ -12,6 +12,8 @@ pub mod kwin;
 #[cfg(feature = "layer-shell")]
 pub mod layer;
 pub mod tray;
+#[cfg(feature = "layer-shell")]
+pub mod x11_ipc;
 
 pub use backend::{handle_single_instance, KWinBridge as PlatformBridge};
 pub use tray::TrayController;

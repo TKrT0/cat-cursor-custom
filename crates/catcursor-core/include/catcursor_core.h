@@ -108,6 +108,15 @@ typedef struct CatMonitorRect {
     uint32_t _pad;
 } CatMonitorRect;
 
+typedef struct CatWindowRect {
+    double x;
+    double y;
+    double width;
+    double height;
+    uint8_t focused;
+    uint8_t _pad[7];
+} CatWindowRect;
+
 typedef struct CatStickerTransform {
     float x;
     float y;
@@ -156,7 +165,10 @@ void cat_engine_free(CatEngine *engine);
 void cat_engine_jump(CatEngine *engine, double screen_x, double screen_y);
 void cat_engine_set_config(CatEngine *engine, CatConfig cfg);
 void cat_engine_set_max_fps(CatEngine *engine, uint32_t max_fps);
+void cat_engine_set_input_dpi_scale(CatEngine *engine, double scale);
+void cat_engine_set_reduced_motion(CatEngine *engine, uint8_t enabled);
 void cat_engine_set_monitors(CatEngine *engine, const CatMonitorRect *monitors, size_t count);
+void cat_engine_set_windows(CatEngine *engine, const CatWindowRect *windows, size_t count);
 uint32_t cat_engine_style_count(const CatEngine *engine);
 size_t cat_engine_get_builtin_json(const CatEngine *engine, uint32_t idx, char *buf, size_t buf_len);
 size_t cat_engine_get_style_json(const CatEngine *engine, char *buf, size_t buf_len);

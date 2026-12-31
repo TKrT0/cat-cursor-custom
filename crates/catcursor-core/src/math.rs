@@ -191,12 +191,22 @@ impl Rng {
     }
 
     pub fn from_time() -> Self {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0xCAFE_BABE_1234_5678);
-        Self::new(nanos ^ 0x517C_C1B7_2722_0A95)
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use std::time::{SystemTime, UNIX_EPOCH};
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0xCAFE_BABE_1234_5678);
+            Self::new(nanos ^ 0x517C_C1B7_2722_0A95)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static SEED: AtomicU64 = AtomicU64::new(0xCAFE_BABE_1234_5678);
+            let n = SEED.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
+            Self::new(n ^ 0x517C_C1B7_2722_0A95)
+        }
     }
 
     pub fn next_u64(&mut self) -> u64 {

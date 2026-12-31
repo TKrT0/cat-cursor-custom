@@ -1,4 +1,4 @@
-name: Build & Release (Linux + Windows)
+name: Build & Release (Linux + Windows + macOS Check)
 
 on:
   push:
@@ -28,8 +28,50 @@ jobs:
             libfontconfig1-dev libvulkan-dev
       - name: Run catcursor-core release tests (incl. 50us budget)
         run: cargo test --release -p catcursor-core
+      - name: Verify C++20 FFI header & staticlib ABI layout
+        run: |
+          cargo build --release -p catcursor-core
+          c++ -std=c++20 -Icrates/catcursor-core/include -x c++ - -x none target/release/libcatcursor_core.a -lpthread -ldl -lm -o /tmp/test_catcursor_abi <<'EOF'
+          #include "catcursor_core.h"
+          static_assert(sizeof(CatPrim) == 80, "CatPrim");
+          static_assert(sizeof(CatUniforms) == 256, "CatUniforms");
+          static_assert(sizeof(CatSpark) == 48, "CatSpark");
+          static_assert(sizeof(CatMonitorRect) == 40, "CatMonitorRect");
+          static_assert(sizeof(CatWindowRect) == 40, "CatWindowRect");
+          static_assert(sizeof(CatFrameOut) == 168, "CatFrameOut");
+          int main() {
+              if (cat_engine_abi_version() != CATCURSOR_ABI_VERSION) return 1;
+              CatEngine *e = cat_engine_new();
+              cat_engine_set_max_fps(e, 144);
+              cat_engine_set_input_dpi_scale(e, 1.5);
+              cat_engine_set_reduced_motion(e, 0);
+              CatWindowRect win{100.0, 100.0, 800.0, 600.0, 1, {0}};
+              cat_engine_set_windows(e, &win, 1);
+              CatMouseInput in{};
+              CatFrameOut f = cat_engine_step(e, 1.0/60.0, in);
+              cat_engine_free(e);
+              return (f.prim_count > 0 && f.want_fps == 144) ? 0 : 2;
+          }
+          EOF
+          /tmp/test_catcursor_abi
+      - name: Verify catcursor-core WASM portability
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check -p catcursor-core --target wasm32-unknown-unknown
       - name: Compile & test Linux GPUI Studio
         run: cargo test -p catcursor-studio
+
+  macos-check:
+    name: macOS Core & Studio Compile Parity
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run catcursor-core release tests on macOS
+        run: cargo test --release -p catcursor-core
+      - name: Verify macOS Studio & scaffold compile cleanly
+        run: cargo check --workspace
 
   linux-wlroots-build:
     name: Linux x64 Binary (Hyprland & wlroots)

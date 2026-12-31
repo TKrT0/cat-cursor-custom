@@ -29,6 +29,8 @@ pub struct Follower {
     pub pos_x: f64,
     pub pos_y: f64,
     pub size: f64,
+    pub dpi_scale: f64,
+    pub reduced_motion: bool,
     pub allow_sleep: bool,
     pub toy: Plaything,
     pub shrink: f64,
@@ -69,6 +71,8 @@ impl Follower {
             pos_x: 400.0,
             pos_y: 400.0,
             size: 1.0,
+            dpi_scale: 1.0,
+            reduced_motion: false,
             allow_sleep: true,
             toy: Plaything::None,
             shrink: 1.0,
@@ -142,9 +146,11 @@ impl Follower {
         let act = self.anim.act;
 
         // Shake detection: quick left-right reversals. Speed distinguishes petting (purr) from shaking (fall).
+        // Normalize physical-pixel inputs by `dpi_scale` (1.0 on logical Wayland/macOS, >1.0 on Win32 HiDPI).
+        let dpi = self.dpi_scale.clamp(0.5, 4.0);
         if dx != 0.0 {
             if dx * self.dir_x < 0.0 {
-                if self.run_x.abs() > 14.0 && self.clock - self.run_start < 0.6 {
+                if self.run_x.abs() > 14.0 * dpi && self.clock - self.run_start < 0.6 {
                     let spd = self.run_x.abs() / (self.clock - self.run_start).max(0.01);
                     self.reversals.push((self.clock, spd));
                 }
@@ -163,7 +169,8 @@ impl Follower {
         if self.reversals.len() >= 5 && self.cooldown <= 0.0 && !m.left {
             let avg_v: f64 =
                 self.reversals.iter().map(|&(_, s)| s).sum::<f64>() / (self.reversals.len() as f64);
-            shake = Some(if avg_v > 1100.0 { Act::Fall } else { Act::Purr });
+            let dizzy = avg_v > 1100.0 * dpi && !self.reduced_motion;
+            shake = Some(if dizzy { Act::Fall } else { Act::Purr });
             self.reversals.clear();
             self.cooldown = 3.0;
         }

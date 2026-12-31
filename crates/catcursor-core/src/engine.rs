@@ -8,11 +8,15 @@
 use crate::follower::{Follower, MouseSample};
 use crate::json::{style_from_json, style_to_json};
 use crate::math::{frac, hex_to_rgba, wrap_angle, Rng};
+use crate::metrics::{FrameMetrics, FrameSample};
+use crate::perch::PerchTracker;
+pub use crate::perch::WindowRect;
 use crate::pose::Act;
 use crate::powers::{Powers, Spark, SparkScratch};
 use crate::rig::{
     build_rig_into, Prim, RigFrame, Uniforms, CANVAS_H, CANVAS_W, MAX_PRIMS, ORIGIN_X, ORIGIN_Y,
 };
+use crate::secondary::SecondaryState;
 use crate::sticker::{compute_sticker, StickerTransform};
 use crate::style::{Animal, Power, Style};
 use crate::toys::Plaything;
@@ -217,6 +221,8 @@ pub struct CatEngine {
     follower: Follower,
     powers: Powers,
     yarn: Yarn,
+    secondary: SecondaryState,
+    perch: PerchTracker,
     typing_hidden: bool,
     fade: f64,
     last_frame: RigFrame,
@@ -225,24 +231,40 @@ pub struct CatEngine {
     last_toy: CatToySpot,
     last_sticker: StickerTransform,
     events: Vec<EngineEvent>,
+    metrics: FrameMetrics,
     last_yarn_present: bool,
     preview_mode: bool,
+    reduced_motion: bool,
     max_fps: u32,
     rng: Rng,
 }
 
 impl CatEngine {
     pub fn new() -> Self {
+        Self::with_seed_rng(Rng::from_time())
+    }
+
+    /// Creates a deterministic `CatEngine` seeded from `seed` (ideal for reproducible replay tests).
+    pub fn with_seed(seed: u64) -> Self {
+        Self::with_seed_rng(Rng::new(seed))
+    }
+
+    fn with_seed_rng(mut rng: Rng) -> Self {
         let builtins = Style::builtins();
         let current = builtins[0].clone();
+        let follower = Follower::new(Rng::new(rng.next_u64()));
+        let powers = Powers::new(Rng::new(rng.next_u64()));
+        let yarn = Yarn::with_rng(Rng::new(rng.next_u64()));
         Self {
             builtins,
             current,
             style_idx: 0,
             config: CatConfig::default(),
-            follower: Follower::default(),
-            powers: Powers::default(),
-            yarn: Yarn::default(),
+            follower,
+            powers,
+            yarn,
+            secondary: SecondaryState::new(),
+            perch: PerchTracker::default(),
             typing_hidden: false,
             fade: 1.0,
             last_frame: RigFrame::with_capacity(MAX_PRIMS),
@@ -251,11 +273,51 @@ impl CatEngine {
             last_toy: CatToySpot::default(),
             last_sticker: StickerTransform::default(),
             events: Vec::with_capacity(8),
+            metrics: FrameMetrics::new(),
             last_yarn_present: false,
             preview_mode: false,
+            reduced_motion: false,
             max_fps: 60,
-            rng: Rng::from_time(),
+            rng,
         }
+    }
+
+    /// Configures the physical-to-logical input coordinate scale (`1.0` for logical Wayland/macOS
+    /// coordinates; per-monitor DPI scale on Win32 physical pixel coordinates) so shake/petting
+    /// gestures feel identical across mixed-DPI displays.
+    pub fn set_input_dpi_scale(&mut self, scale: f64) {
+        self.follower.dpi_scale = scale.clamp(0.5, 4.0);
+    }
+
+    /// Enables accessibility Reduced Motion mode: replaces dizzy-fall spins with calm purring and
+    /// suppresses flashing superhero power sparks.
+    pub fn set_reduced_motion(&mut self, enabled: bool) {
+        self.reduced_motion = enabled;
+        self.follower.reduced_motion = enabled;
+        if enabled {
+            self.powers.clear();
+        }
+    }
+
+    #[inline]
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
+    #[inline]
+    pub fn metrics(&self) -> &FrameMetrics {
+        &self.metrics
+    }
+
+    /// Records an external frame timing sample into the rolling telemetry ring buffer.
+    #[inline]
+    pub fn record_step_us(&mut self, step_us: u32, frame: &CatFrameOut) {
+        self.metrics.push(FrameSample {
+            step_us,
+            prim_count: frame.prim_count.min(u16::MAX as u32) as u16,
+            spark_count: frame.spark_count.min(u16::MAX as u32) as u16,
+            want_fps: frame.want_fps.min(u16::MAX as u32) as u16,
+        });
     }
 
     /// Returns all discrete events emitted during the most recent [`Self::step`] call.
@@ -292,6 +354,23 @@ impl CatEngine {
 
     pub fn jump(&mut self, screen_x: f64, screen_y: f64) {
         self.follower.jump(screen_x + 60.0, -(screen_y - 30.0));
+        self.secondary.reset();
+    }
+
+    /// Updates visible desktop window ledges for window-edge perching (sitting/sleeping on top
+    /// of active window titlebars).
+    pub fn set_windows(&mut self, windows: &[WindowRect]) {
+        self.perch.set_windows(windows);
+    }
+
+    #[inline]
+    pub fn perched_window(&self) -> Option<WindowRect> {
+        self.perch.active_window()
+    }
+
+    #[inline]
+    pub fn secondary(&self) -> &SecondaryState {
+        &self.secondary
     }
 
     pub fn set_config(&mut self, cfg: CatConfig) {
@@ -495,11 +574,18 @@ impl CatEngine {
             }
         } else {
             let animal_id = self.current.animal as u32;
+            let (target_x, target_y) = self.perch.step(
+                dt,
+                input.screen_x,
+                input.screen_y,
+                self.follower.idle,
+                input.dragging_window != 0 || input.left != 0,
+            );
             for step_idx in 0..substeps {
                 let first = step_idx == 0;
                 let sample = MouseSample {
-                    x: input.screen_x,
-                    y: -input.screen_y,
+                    x: target_x,
+                    y: -target_y,
                     left: input.left != 0,
                     right: input.right != 0,
                     other: input.other != 0,
@@ -557,7 +643,24 @@ impl CatEngine {
         self.fade += (fade_target - self.fade) * (1.0 - (-10.0 * dt).exp());
 
         let style = &self.current;
+        if !self.preview_mode && !self.reduced_motion {
+            self.secondary.step(
+                dt as f32,
+                self.follower.pos_x,
+                self.follower.pos_y,
+                self.follower.anim.heading,
+                self.follower.anim.turn_rate,
+            );
+        }
         let a = &self.follower.anim;
+        let mut pose = a.pose;
+        if !self.preview_mode && !self.reduced_motion {
+            let tip = self.secondary.tail_tip_offset();
+            pose.tail_side = (pose.tail_side + tip.y * 0.045).clamp(-1.4, 1.4);
+            pose.tail_side_curl = (pose.tail_side_curl + tip.y * 0.03).clamp(-1.4, 1.4);
+            pose.tail_up = (pose.tail_up + tip.z * 0.025).clamp(-0.9, 1.3);
+            pose.ear_back = (pose.ear_back - self.secondary.ear_lag.x * 0.06).clamp(-0.4, 1.0);
+        }
         let spinner = if a.act == Act::Loading {
             frac(a.time * 1.1)
         } else {
@@ -565,14 +668,14 @@ impl CatEngine {
         };
         build_rig_into(
             &mut self.last_frame,
-            &a.pose,
+            &pose,
             style,
             a.heading + a.spin(),
             a.eyes(),
             spinner,
             a.time,
             1.0,
-            a.wind,
+            a.wind + self.secondary.cape_sway.abs() * 0.04,
         );
 
         let q = k * self.follower.shrink;
@@ -618,7 +721,7 @@ impl CatEngine {
             self.follower.pos_x + h.cos() * 33.0 * q,
             self.follower.pos_y + h.sin() * 33.0 * 0.42 * q,
         );
-        let eff_power = if style.animal == Animal::Picture {
+        let eff_power = if style.animal == Animal::Picture || self.reduced_motion {
             Power::None
         } else {
             style.power

@@ -26,8 +26,9 @@ flowchart LR
 ```
 
 ### Shared Rust Core (`crates/catcursor-core`)
-- **Single source of truth** with **zero external dependencies** for movement spring physics (`follower.rs`), 17 procedural animations (`pose.rs`), 96-primitive SDF rig generation (`rig.rs`), 6 superhero particle systems (`powers.rs`), throwable yarn ball (`yarn.rs`), idle toys (`toys.rs`), picture/emoji sticker transforms (`sticker.rs`), **20 built-in styles** (including `Animal::Raccoon` **Manitas** and `Animal::Rock` **Roky**) + JSON serialization (`style.rs`, `json.rs`), and C ABI (`ffi.rs`, mirrored in `crates/catcursor-core/include/catcursor_core.h`).
-- **Simulation frame budget:** `< 50 µs` per tick (enforced by unit test `engine_frame_budget_under_50us`).
+- **Single source of truth** with **zero external dependencies** (WASM-portable `wasm32-unknown-unknown`) for movement spring physics (`follower.rs` with DPI-normalized gestures & reduced-motion mode), 17 procedural animations (`pose.rs`), 96-primitive zero-alloc SDF rig generation (`rig.rs`), 6 superhero particle systems (`powers.rs` with `SparkScratch`), multi-monitor L-shaped throwable yarn ball (`yarn.rs` + `MonitorRect`), idle toys (`toys.rs`), shared 2D FX DrawList + analytic SDF yarn ball (`fx2d.rs`), rolling telemetry (`metrics.rs`), picture/emoji sticker transforms (`sticker.rs`), **21 built-in styles** (including `Manitas`, `Roky`, and `Mise`) + JSON serialization (`style.rs`, `json.rs`), safe Rust engine (`engine.rs` with `EngineEvent` queue & unified `dirty_rect`), and thin C ABI (`ffi.rs`, `CATCURSOR_ABI_VERSION = 2`, mirrored in `crates/catcursor-core/include/catcursor_core.h`).
+- **Simulation frame budget:** `< 50 µs` per tick (currently `~6–18 µs/frame`, enforced by `engine_frame_budget_under_50us`).
+- **Portable Shaders (`shaders/wgsl/`):** WGSL shaders validated via `naga` (`tests/wgsl_shaders.rs`) for Metal (MSL), DirectX (HLSL), OpenGL 3.30, and OpenGL ES 3.00.
 - **Live Dev Previewer (`examples/preview.rs` + `tools/preview.html`):** zero-dependency `TcpListener` HTTP server serving real `catcursor-core` rig frames and disk-watched `shaders/cat.vert`/`cat.frag` for WebGL2 hot-reload without recompiling Studio.
 
 ### Coordinate Systems
@@ -43,12 +44,12 @@ flowchart LR
 
 - **On-Demand GPUI Loop (`main.rs`):**
   - Closing the Studio window (`×`, `Esc`, `Ctrl+W`, or tray toggle) exits `Application::run()` completely, dropping all GPUI Vulkan/DX11 and `StageRenderer` EGL/WGL GPU allocations (**0 MB Studio VRAM in background**).
-  - Background threads keep running: `cat-cmd-router` (tray/IPC commands), `cat-cue-dispatch` (audio cues), `TrayController` (`ksni` / `Shell_NotifyIconW`), `SoundEngine` (PulseAudio / WinMM), plus the active desktop overlay thread (`cat-wayland-overlay` on wlroots, `cat-win-overlay` + `cat-win-hooks` + `cat-win-ipc` on Windows).
+  - Background threads keep running: `cat-cmd-router` (tray/IPC commands), `cat-ctl-ipc` (unified `cat-cursor ctl` CLI/IPC server), `cat-cue-dispatch` (audio cues), `TrayController` (`ksni` / `Shell_NotifyIconW`), `SoundEngine` (PulseAudio / WinMM), plus the active desktop overlay thread (`cat-wayland-overlay` on wlroots, `cat-win-overlay` + `cat-win-hooks` + `cat-win-ipc` on Windows).
 - **Platform Abstraction (`src/platform/`):**
-  - `platform/mod.rs` exports the unified `PlatformBridge`, `PlatformEvent` (including `ToggleYarn`), and `TrayController` contract across:
-    - `platform/linux/`: `mod.rs`, `backend.rs` (runtime router selecting `LayerShell` vs `KWin` with Cargo features `kwin` and `layer-shell`), `kwin.rs` (KDE Plasma 6 D-Bus + CLI `--toggle`/`--yarn`), `tray.rs` (`ksni`), `hyprland_ipc.rs`, `evdev_input.rs`, and `layer/{mod,wayland,gl,runtime,fx}.rs`.
+  - `platform/mod.rs` defines the single shared `PlatformEvent`, `TrayCommand`, `TraySnapshot`, and `trait DesktopBackend` contract implemented by:
+    - `platform/linux/`: `mod.rs`, `backend.rs` (runtime router selecting `LayerShell` vs `KWin` with Cargo features `kwin` and `layer-shell`), `kwin.rs` (KDE Plasma 6 D-Bus + CLI `--toggle`/`--yarn`), `tray.rs` (`ksni`), `hyprland_ipc.rs` (`Hyprland`, `Niri`, and `Sway` `CursorProvider` adapters), `evdev_input.rs`, and `layer/{mod,wayland,gl,runtime,fx}.rs`.
     - `platform/windows/`: `mod.rs`, `backend.rs`, `tray.rs`.
-    - `platform/macos/`: `mod.rs` (scaffold matching the unified contract).
+    - `platform/macos/`: `mod.rs` (scaffold implementing `DesktopBackend`, paired with LaunchAgent autostart in `config.rs`).
 - **Persistence & Upstream Compatibility (`config.rs`, `lang.rs`):**
   - Config dir: `~/.config/cat-cursor/` (Linux) / `%APPDATA%\cat-cursor\` (Windows) with `config.json` and `styles.json`.
   - Automatically imports non-duplicate custom styles and `Languages/*.json` packs from upstream `brocketdesign/cat-cursor` folders.
@@ -62,9 +63,9 @@ flowchart LR
   - `layer/mod.rs`: `LayerShellBridge`, `LayerConfig`, and `zwlr_layer_shell_v1` global probe.
   - `layer/wayland.rs`: per-output `zwlr_layer_surface_v1` (`Layer::Overlay`, `exclusive_zone = -1`, `KeyboardInteractivity::None`, empty `wl_region` input region for 100% click-through).
   - `layer/gl.rs`: direct `wl_egl_window` + OpenGL ES 3.0 renderer reusing `shaders/*.vert/frag` (`#version 300 es`), full-buffer hardware fast-clear (prevents Wayland double/triple-buffer `EGL_BUFFER_DESTROYED` artifacts), scissored draw pass, `wl_surface.damage_buffer`, and `tex_sub_image_2d` reuse for `fx_tex`.
-  - `layer/runtime.rs`: adaptive FPS pacing (`60 / 30 / 15 Hz`) and lazy EGL allocation with `attach(None)` buffer detach on inactive, disabled, or fullscreen outputs (**0 MB idle VRAM**).
-  - `layer/fx.rs`: `tiny-skia` 2D FX rasterizer (yarn ball, `Zzz`, hearts, dizzy stars, `Meow` bubble, picture stickers).
-- **Hyprland IPC (`hyprland_ipc.rs`):** direct `UnixStream` to `.socket.sock` (`[u8; 64]` stack buffer for zero-alloc `cursorpos`, `j/monitors`, `j/clients`) and blocking push listener on `.socket2.sock` (`fullscreen>>`, `workspace>>`, `focusedmon>>`, `monitoradded/removed`). Only true fullscreen (`fullscreen == 2`) suppresses the companion; maximized windows (`fullscreen == 1`) keep it visible.
+  - `layer/runtime.rs`: adaptive FPS pacing (`15–240 Hz` matching monitor refresh rate) and lazy EGL allocation with `attach(None)` buffer detach on inactive, disabled, or fullscreen outputs (**0 MB idle VRAM**).
+  - `layer/fx.rs`: `tiny-skia` + `cosmic-text` 2D FX rasterizer consuming `catcursor_core::fx2d` (analytic SDF yarn ball, all 4 idle toys, `Zzz`, hearts, dizzy stars, tap rays, real speech-bubble text, and `256×256`-capped picture stickers).
+- **Wayland Compositor IPC (`hyprland_ipc.rs`):** direct `UnixStream` providers for **Hyprland** (`.socket.sock`/`.socket2.sock`), **Niri** (`$NIRI_SOCKET`), and **Sway** (`$SWAYSOCK` i3-ipc binary framing) providing exact multi-monitor geometry, refresh rates, and per-monitor fullscreen suppression.
 - **Optional Passive Input (`evdev_input.rs`):** zero-dependency Linux `/dev/input/event*` reader filtered via `/sys/class/input/*/device/capabilities` to pointer/keyboard devices only; degrades silently to a 0-thread no-op when not in the `input` group.
 
 ### Linux — KDE Plasma 6 Wayland (`platforms/linux/kwin-effect/`)

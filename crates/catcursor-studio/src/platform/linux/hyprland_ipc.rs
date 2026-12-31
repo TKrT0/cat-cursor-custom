@@ -39,6 +39,15 @@ pub fn create_cursor_provider() -> Arc<dyn CursorProvider> {
     if let Some(hypr) = HyprlandProvider::try_new() {
         return Arc::new(hypr);
     }
+    if let Some(niri) = NiriProvider::try_new() {
+        return Arc::new(niri);
+    }
+    if let Some(sway) = SwayProvider::try_new() {
+        return Arc::new(sway);
+    }
+    if let Some(x11) = super::x11_ipc::X11Provider::try_new() {
+        return Arc::new(x11);
+    }
     Arc::new(FallbackProvider)
 }
 
@@ -127,6 +136,379 @@ impl CursorProvider for HyprlandProvider {
 impl Drop for HyprlandProvider {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Native UNIX socket IPC provider for Niri (`$NIRI_SOCKET`, JSON-line protocol).
+/// Supplies exact multi-monitor geometry, scale, refresh rate, and per-monitor fullscreen state.
+pub struct NiriProvider {
+    monitors: Arc<RwLock<HashMap<String, MonitorState>>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl NiriProvider {
+    pub fn try_new() -> Option<Self> {
+        let sock = PathBuf::from(std::env::var("NIRI_SOCKET").ok()?);
+        if !sock.exists() {
+            return None;
+        }
+        let monitors = Arc::new(RwLock::new(HashMap::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        refresh_niri_monitors(&sock, &monitors);
+
+        let mon_t = monitors.clone();
+        let stop_t = stop.clone();
+        std::thread::Builder::new()
+            .name("niri-ipc-poll".into())
+            .spawn(move || {
+                while !stop_t.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(400));
+                    refresh_niri_monitors(&sock, &mon_t);
+                }
+            })
+            .ok();
+
+        Some(Self { monitors, stop })
+    }
+}
+
+impl CursorProvider for NiriProvider {
+    fn poll_cursor(&self) -> Option<(f64, f64)> {
+        None
+    }
+
+    fn monitor_geometry(&self, name: &str) -> Option<MonitorGeom> {
+        self.monitors.read().ok()?.get(name).map(|m| m.geom)
+    }
+
+    fn is_fullscreen_on_monitor(&self, name: &str) -> bool {
+        self.monitors
+            .read()
+            .ok()
+            .and_then(|map| map.get(name).map(|m| m.fullscreen))
+            .unwrap_or(false)
+    }
+
+    fn take_window_event(&self) -> u8 {
+        0
+    }
+
+    fn backend_name(&self) -> &'static str {
+        "Niri (wlr-layer-shell)"
+    }
+}
+
+impl Drop for NiriProvider {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+fn niri_request(sock_path: &PathBuf, req_json_line: &str) -> Option<String> {
+    let mut stream = UnixStream::connect(sock_path).ok()?;
+    let timeout = Some(Duration::from_millis(80));
+    let _ = stream.set_read_timeout(timeout);
+    let _ = stream.set_write_timeout(timeout);
+    stream.write_all(req_json_line.as_bytes()).ok()?;
+    stream.write_all(b"\n").ok()?;
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    Some(line)
+}
+
+fn parse_niri_outputs_and_windows(
+    outputs_json: &str,
+    windows_json: &str,
+) -> HashMap<String, MonitorState> {
+    let mut fs_workspaces: HashMap<u64, bool> = HashMap::new();
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(windows_json) {
+        if let Some(arr) = val
+            .get("Ok")
+            .and_then(|v| v.get("Windows"))
+            .and_then(|v| v.as_array())
+        {
+            for w in arr {
+                let is_fs = w.get("is_fullscreen").and_then(|v| v.as_bool()).unwrap_or(false);
+                if is_fs {
+                    if let Some(ws) = w.get("workspace_id").and_then(|v| v.as_u64()) {
+                        fs_workspaces.insert(ws, true);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut result = HashMap::new();
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(outputs_json) {
+        if let Some(map) = val
+            .get("Ok")
+            .and_then(|v| v.get("Outputs"))
+            .and_then(|v| v.as_object())
+        {
+            for (name, out) in map {
+                let Some(logical) = out.get("logical") else {
+                    continue;
+                };
+                let x = logical.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let y = logical.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let w = logical.get("width").and_then(|v| v.as_i64()).unwrap_or(1920) as i32;
+                let h = logical.get("height").and_then(|v| v.as_i64()).unwrap_or(1080) as i32;
+                let scale = logical
+                    .get("scale")
+                    .and_then(|v| v.as_f64())
+                    .filter(|&s| s > 0.1)
+                    .unwrap_or(1.0);
+                let refresh_hz = out
+                    .get("current_mode")
+                    .and_then(|idx| idx.as_u64())
+                    .and_then(|idx| {
+                        out.get("modes")
+                            .and_then(|m| m.as_array())
+                            .and_then(|modes| modes.get(idx as usize))
+                    })
+                    .and_then(|m| m.get("refresh_rate"))
+                    .and_then(|v| v.as_u64())
+                    .map(|mhz| ((mhz as f64) / 1000.0).round() as u32)
+                    .unwrap_or(60)
+                    .clamp(30, 240);
+                let fullscreen = out
+                    .get("active_workspace_id")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|ws| fs_workspaces.get(&ws).copied())
+                    .unwrap_or(false);
+                result.insert(
+                    name.clone(),
+                    MonitorState {
+                        geom: MonitorGeom {
+                            x,
+                            y,
+                            w,
+                            h,
+                            scale,
+                            refresh_hz,
+                        },
+                        fullscreen,
+                    },
+                );
+            }
+        }
+    }
+    result
+}
+
+fn refresh_niri_monitors(
+    sock: &PathBuf,
+    monitors: &Arc<RwLock<HashMap<String, MonitorState>>>,
+) {
+    let Some(o_json) = niri_request(sock, "\"Outputs\"") else {
+        return;
+    };
+    let w_json = niri_request(sock, "\"Windows\"").unwrap_or_else(|| "{}".into());
+    let parsed = parse_niri_outputs_and_windows(&o_json, &w_json);
+    if !parsed.is_empty() {
+        if let Ok(mut guard) = monitors.write() {
+            *guard = parsed;
+        }
+    }
+}
+
+/// Native UNIX socket IPC provider for Sway (`$SWAYSOCK`, i3-ipc binary framing).
+pub struct SwayProvider {
+    monitors: Arc<RwLock<HashMap<String, MonitorState>>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl SwayProvider {
+    pub fn try_new() -> Option<Self> {
+        let sock = PathBuf::from(std::env::var("SWAYSOCK").ok()?);
+        if !sock.exists() {
+            return None;
+        }
+        let monitors = Arc::new(RwLock::new(HashMap::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        refresh_sway_monitors(&sock, &monitors);
+
+        let mon_t = monitors.clone();
+        let stop_t = stop.clone();
+        std::thread::Builder::new()
+            .name("sway-ipc-poll".into())
+            .spawn(move || {
+                while !stop_t.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(400));
+                    refresh_sway_monitors(&sock, &mon_t);
+                }
+            })
+            .ok();
+
+        Some(Self { monitors, stop })
+    }
+}
+
+impl CursorProvider for SwayProvider {
+    fn poll_cursor(&self) -> Option<(f64, f64)> {
+        None
+    }
+
+    fn monitor_geometry(&self, name: &str) -> Option<MonitorGeom> {
+        self.monitors.read().ok()?.get(name).map(|m| m.geom)
+    }
+
+    fn is_fullscreen_on_monitor(&self, name: &str) -> bool {
+        self.monitors
+            .read()
+            .ok()
+            .and_then(|map| map.get(name).map(|m| m.fullscreen))
+            .unwrap_or(false)
+    }
+
+    fn take_window_event(&self) -> u8 {
+        0
+    }
+
+    fn backend_name(&self) -> &'static str {
+        "Sway (wlr-layer-shell)"
+    }
+}
+
+impl Drop for SwayProvider {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+fn sway_ipc_request(sock_path: &PathBuf, msg_type: u32) -> Option<String> {
+    let mut stream = UnixStream::connect(sock_path).ok()?;
+    let timeout = Some(Duration::from_millis(80));
+    let _ = stream.set_read_timeout(timeout);
+    let _ = stream.set_write_timeout(timeout);
+
+    let mut hdr = [0u8; 14];
+    hdr[0..6].copy_from_slice(b"i3-ipc");
+    hdr[6..10].copy_from_slice(&0u32.to_ne_bytes());
+    hdr[10..14].copy_from_slice(&msg_type.to_ne_bytes());
+    stream.write_all(&hdr).ok()?;
+
+    let mut resp_hdr = [0u8; 14];
+    stream.read_exact(&mut resp_hdr).ok()?;
+    if &resp_hdr[0..6] != b"i3-ipc" {
+        return None;
+    }
+    let len = u32::from_ne_bytes([resp_hdr[6], resp_hdr[7], resp_hdr[8], resp_hdr[9]]) as usize;
+    if len > 4 * 1024 * 1024 {
+        return None;
+    }
+    let mut payload = vec![0u8; len];
+    stream.read_exact(&mut payload).ok()?;
+    String::from_utf8(payload).ok()
+}
+
+fn sway_node_has_fullscreen(node: &serde_json::Value) -> bool {
+    if node
+        .get("fullscreen_mode")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0)
+        > 0
+    {
+        return true;
+    }
+    for key in ["nodes", "floating_nodes"] {
+        if let Some(children) = node.get(key).and_then(|v| v.as_array()) {
+            if children.iter().any(sway_node_has_fullscreen) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn parse_sway_outputs_and_tree(
+    outputs_json: &str,
+    tree_json: &str,
+) -> HashMap<String, MonitorState> {
+    let mut fs_outputs: HashMap<String, bool> = HashMap::new();
+    if let Ok(tree) = serde_json::from_str::<serde_json::Value>(tree_json) {
+        if let Some(outputs) = tree.get("nodes").and_then(|v| v.as_array()) {
+            for out in outputs {
+                if let Some(name) = out.get("name").and_then(|v| v.as_str()) {
+                    if let Some(ws_list) = out.get("nodes").and_then(|v| v.as_array()) {
+                        let any_fs = ws_list.iter().any(|ws| {
+                            let focused_or_visible = ws
+                                .get("visible")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(true);
+                            focused_or_visible && sway_node_has_fullscreen(ws)
+                        });
+                        fs_outputs.insert(name.to_string(), any_fs);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut result = HashMap::new();
+    if let Ok(serde_json::Value::Array(outputs)) = serde_json::from_str(outputs_json) {
+        for out in outputs {
+            if !out.get("active").and_then(|v| v.as_bool()).unwrap_or(true) {
+                continue;
+            }
+            let Some(name) = out.get("name").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(rect) = out.get("rect") else {
+                continue;
+            };
+            let x = rect.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let y = rect.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let w = rect.get("width").and_then(|v| v.as_i64()).unwrap_or(1920) as i32;
+            let h = rect.get("height").and_then(|v| v.as_i64()).unwrap_or(1080) as i32;
+            let scale = out
+                .get("scale")
+                .and_then(|v| v.as_f64())
+                .filter(|&s| s > 0.1)
+                .unwrap_or(1.0);
+            let refresh_hz = out
+                .get("current_mode")
+                .and_then(|m| m.get("refresh"))
+                .and_then(|v| v.as_u64())
+                .map(|mhz| ((mhz as f64) / 1000.0).round() as u32)
+                .unwrap_or(60)
+                .clamp(30, 240);
+            let fullscreen = fs_outputs.get(name).copied().unwrap_or(false);
+            result.insert(
+                name.to_string(),
+                MonitorState {
+                    geom: MonitorGeom {
+                        x,
+                        y,
+                        w,
+                        h,
+                        scale,
+                        refresh_hz,
+                    },
+                    fullscreen,
+                },
+            );
+        }
+    }
+    result
+}
+
+fn refresh_sway_monitors(
+    sock: &PathBuf,
+    monitors: &Arc<RwLock<HashMap<String, MonitorState>>>,
+) {
+    const GET_OUTPUTS: u32 = 3;
+    const GET_TREE: u32 = 4;
+    let Some(o_json) = sway_ipc_request(sock, GET_OUTPUTS) else {
+        return;
+    };
+    let t_json = sway_ipc_request(sock, GET_TREE).unwrap_or_else(|| "{}".into());
+    let parsed = parse_sway_outputs_and_tree(&o_json, &t_json);
+    if !parsed.is_empty() {
+        if let Ok(mut guard) = monitors.write() {
+            *guard = parsed;
+        }
     }
 }
 
@@ -367,5 +749,24 @@ mod tests {
         assert_eq!(hdmi.geom.w, 1080);
         assert_eq!(hdmi.geom.h, 1920);
         assert!(!hdmi.fullscreen);
+    }
+
+    #[test]
+    fn parses_niri_and_sway_ipc_topologies() {
+        let niri_out = r#"{"Ok":{"Outputs":{"DP-2":{"logical":{"x":0,"y":0,"width":2560,"height":1440,"scale":1.5},"current_mode":0,"modes":[{"refresh_rate":165000}],"active_workspace_id":7}}}}"#;
+        let niri_win = r#"{"Ok":{"Windows":[{"workspace_id":7,"is_fullscreen":true}]}}"#;
+        let n_map = parse_niri_outputs_and_windows(niri_out, niri_win);
+        let dp2 = n_map.get("DP-2").expect("Niri DP-2");
+        assert_eq!(dp2.geom.refresh_hz, 165);
+        assert_eq!(dp2.geom.w, 2560);
+        assert!(dp2.fullscreen);
+
+        let sway_out = r#"[{"name":"eDP-1","active":true,"scale":2.0,"rect":{"x":0,"y":0,"width":1440,"height":900},"current_mode":{"refresh":120000}}]"#;
+        let sway_tree = r#"{"nodes":[{"name":"eDP-1","nodes":[{"visible":true,"nodes":[{"fullscreen_mode":1}]}]}]}"#;
+        let s_map = parse_sway_outputs_and_tree(sway_out, sway_tree);
+        let edp = s_map.get("eDP-1").expect("Sway eDP-1");
+        assert_eq!(edp.geom.refresh_hz, 120);
+        assert_eq!(edp.geom.scale, 2.0);
+        assert!(edp.fullscreen);
     }
 }

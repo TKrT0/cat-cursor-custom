@@ -9,7 +9,7 @@ use std::ffi::{c_char, CStr};
 
 pub use crate::engine::{
     CatConfig, CatEngine, CatFrameOut, CatMouseInput, CatToySpot, CatYarnState, MonitorRect,
-    CATCURSOR_ABI_VERSION,
+    WindowRect, CATCURSOR_ABI_VERSION,
 };
 use crate::json::style_to_json;
 use crate::powers::Spark;
@@ -68,6 +68,20 @@ pub unsafe extern "C" fn cat_engine_set_max_fps(engine: *mut CatEngine, max_fps:
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn cat_engine_set_input_dpi_scale(engine: *mut CatEngine, scale: f64) {
+    if let Some(e) = unsafe { engine.as_mut() } {
+        e.set_input_dpi_scale(scale);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cat_engine_set_reduced_motion(engine: *mut CatEngine, enabled: u8) {
+    if let Some(e) = unsafe { engine.as_mut() } {
+        e.set_reduced_motion(enabled != 0);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn cat_engine_set_monitors(
     engine: *mut CatEngine,
     monitors: *const MonitorRect,
@@ -79,6 +93,22 @@ pub unsafe extern "C" fn cat_engine_set_monitors(
         } else {
             let slice = unsafe { std::slice::from_raw_parts(monitors, count.min(32)) };
             e.set_monitors(slice);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cat_engine_set_windows(
+    engine: *mut CatEngine,
+    windows: *const WindowRect,
+    count: usize,
+) {
+    if let Some(e) = unsafe { engine.as_mut() } {
+        if windows.is_null() || count == 0 {
+            e.set_windows(&[]);
+        } else {
+            let slice = unsafe { std::slice::from_raw_parts(windows, count.min(64)) };
+            e.set_windows(slice);
         }
     }
 }

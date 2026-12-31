@@ -5,7 +5,7 @@ use crate::platform::{DesktopBackend, PlatformEvent};
 use catcursor_core::engine::{
     CatConfig, CatEngine, CatFrameOut, CatMouseInput, EngineEvent, MonitorRect,
 };
-use catcursor_core::fx2d::render_yarn_ball_bgra;
+use catcursor_core::fx2d::{render_yarn_ball_bgra, MAX_STICKER_TEX_DIM};
 use catcursor_core::json::style_from_json;
 use catcursor_core::powers::Spark;
 use catcursor_core::style::Style;
@@ -2363,7 +2363,14 @@ impl Win2dFx {
             if want_path != self.cached_img_path {
                 self.cached_img_path = want_path.to_string();
                 self.cached_img_rgba = if !want_path.is_empty() {
-                    image::open(want_path).ok().map(|im| {
+                    image::open(want_path).ok().map(|mut im| {
+                        if im.width() > MAX_STICKER_TEX_DIM || im.height() > MAX_STICKER_TEX_DIM {
+                            im = im.resize(
+                                MAX_STICKER_TEX_DIM,
+                                MAX_STICKER_TEX_DIM,
+                                image::imageops::FilterType::Triangle,
+                            );
+                        }
                         let rgba = im.to_rgba8();
                         (rgba.width(), rgba.height(), rgba.into_raw())
                     })
@@ -2918,8 +2925,9 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 }
             }
 
-            // Per-monitor DPI scaling so the companion stays visually consistent across mixed-DPI displays
+            // Per-monitor DPI scaling so the companion size & shake gestures stay consistent across mixed-DPI displays
             let dpi_scale = monitor_dpi_scale(pt);
+            engine.set_input_dpi_scale(dpi_scale);
             let eff_size = (size_percent * dpi_scale).clamp(25.0, 250.0);
             if cfg_dirty || (eff_size - last_eff_size).abs() > 0.25 {
                 last_eff_size = eff_size;

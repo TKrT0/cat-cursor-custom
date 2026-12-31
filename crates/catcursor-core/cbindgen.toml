@@ -1,0 +1,33 @@
+# Configuration for regenerating `include/catcursor_core.h` from `src/ffi.rs` via `cbindgen`.
+# Run: `cbindgen --config crates/catcursor-core/cbindgen.toml --crate catcursor-core --output crates/catcursor-core/include/catcursor_core.h`
+
+language = "C"
+cpp_compat = true
+pragma_once = true
+include_version = false
+style = "both"
+
+[export]
+include = [
+    "CatEngine",
+    "CatPrim",
+    "CatUniforms",
+    "CatSpark",
+    "CatMouseInput",
+    "CatConfig",
+    "CatToySpot",
+    "CatYarnState",
+    "CatMonitorRect",
+    "CatWindowRect",
+    "CatStickerTransform",
+    "CatFrameOut",
+    "CATCURSOR_ABI_VERSION",
+]
+
+[export.rename]
+"Prim" = "CatPrim"
+"Uniforms" = "CatUniforms"
+"Spark" = "CatSpark"
+"MonitorRect" = "CatMonitorRect"
+"WindowRect" = "CatWindowRect"
+"StickerTransform" = "CatStickerTransform"

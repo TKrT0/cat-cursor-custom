@@ -99,6 +99,13 @@ impl Default for Yarn {
 impl Yarn {
     pub const RADIUS: f64 = 17.0;
 
+    pub fn with_rng(rng: Rng) -> Self {
+        Self {
+            rng,
+            ..Self::default()
+        }
+    }
+
     pub fn moving(&self) -> bool {
         self.present && (self.grabbed || self.vx.hypot(self.vy) > 3.0)
     }

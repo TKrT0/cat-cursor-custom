@@ -1,9 +1,14 @@
-//! Wayland `wl_output` and `zwlr_layer_surface_v1` state management.
+//! Wayland `wl_output`, `zwlr_layer_surface_v1`, `wp_fractional_scale_v1`, and `wp_viewporter`
+//! state management for crisp integer & fractional HiDPI scaling (125% / 150% / 175% / 200%).
 
 use khronos_egl as egl;
 use wayland_client::protocol::{wl_compositor, wl_output, wl_region, wl_registry, wl_surface};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_egl::WlEglSurface;
+use wayland_protocols::wp::fractional_scale::v1::client::{
+    wp_fractional_scale_manager_v1, wp_fractional_scale_v1,
+};
+use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 pub(super) struct LayerOutput {
@@ -15,8 +20,12 @@ pub(super) struct LayerOutput {
     pub logical_w: i32,
     pub logical_h: i32,
     pub scale: i32,
+    /// Preferred fractional scale in 1/120ths from `wp_fractional_scale_v1` (e.g. 150 = 1.25x).
+    pub fractional_scale_120: Option<u32>,
     pub surface: Option<wl_surface::WlSurface>,
     pub layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
+    pub viewport: Option<wp_viewport::WpViewport>,
+    pub fractional_scale_obj: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
     pub configured: bool,
     pub cfg_w: u32,
     pub cfg_h: u32,
@@ -64,11 +73,43 @@ impl LayerOutput {
         };
         (self.logical_x, self.logical_y, w, h)
     }
+
+    #[inline]
+    pub fn uses_fractional_viewport(&self) -> bool {
+        self.viewport.is_some() && self.fractional_scale_120.is_some_and(|s| s >= 60)
+    }
+
+    #[inline]
+    pub fn effective_scale(&self) -> f32 {
+        if let (Some(_), Some(s120)) = (&self.viewport, self.fractional_scale_120) {
+            if s120 >= 60 {
+                return (s120 as f32) / 120.0;
+            }
+        }
+        self.scale.max(1) as f32
+    }
+
+    /// Physical pixel buffer dimensions matching either `wp_fractional_scale_v1` + `wp_viewporter`
+    /// or integer `wl_surface.set_buffer_scale`.
+    pub fn buffer_dimensions(&self) -> (i32, i32) {
+        let (_, _, ow, oh) = self.logical_bounds();
+        if let (Some(_), Some(s120)) = (&self.viewport, self.fractional_scale_120) {
+            if s120 >= 60 {
+                let bw = (((ow as u64) * (s120 as u64) + 60) / 120).max(1) as i32;
+                let bh = (((oh as u64) * (s120 as u64) + 60) / 120).max(1) as i32;
+                return (bw, bh);
+            }
+        }
+        let s = self.scale.max(1);
+        (ow * s, oh * s)
+    }
 }
 
 pub(super) struct WaylandState {
     pub compositor: Option<wl_compositor::WlCompositor>,
     pub layer_shell: Option<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
+    pub viewporter: Option<wp_viewporter::WpViewporter>,
+    pub fractional_scale_mgr: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     pub outputs: Vec<LayerOutput>,
 }
 
@@ -86,6 +127,12 @@ impl WaylandState {
             let empty_region = comp.create_region(qh, ());
             surf.set_input_region(Some(&empty_region));
             empty_region.destroy();
+
+            let viewport = self.viewporter.as_ref().map(|vp| vp.get_viewport(&surf, qh, ()));
+            let fractional_scale_obj = self
+                .fractional_scale_mgr
+                .as_ref()
+                .map(|mgr| mgr.get_fractional_scale(&surf, qh, out.global_name));
 
             let layer_surf = shell.get_layer_surface(
                 &surf,
@@ -109,6 +156,8 @@ impl WaylandState {
 
             out.surface = Some(surf);
             out.layer_surface = Some(layer_surf);
+            out.viewport = viewport;
+            out.fractional_scale_obj = fractional_scale_obj;
         }
     }
 }
@@ -134,6 +183,12 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
                 "zwlr_layer_shell_v1" => {
                     state.layer_shell = Some(registry.bind(name, version.min(4), qh, ()));
                 }
+                "wp_viewporter" => {
+                    state.viewporter = Some(registry.bind(name, version.min(1), qh, ()));
+                }
+                "wp_fractional_scale_manager_v1" => {
+                    state.fractional_scale_mgr = Some(registry.bind(name, version.min(1), qh, ()));
+                }
                 "wl_output" => {
                     let output = registry.bind(name, version.min(4), qh, name);
                     state.outputs.push(LayerOutput {
@@ -145,8 +200,11 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
                         logical_w: 1920,
                         logical_h: 1080,
                         scale: 1,
+                        fractional_scale_120: None,
                         surface: None,
                         layer_surface: None,
+                        viewport: None,
+                        fractional_scale_obj: None,
                         configured: false,
                         cfg_w: 0,
                         cfg_h: 0,
@@ -213,6 +271,65 @@ impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for WaylandState {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+    }
+}
+
+impl Dispatch<wp_viewporter::WpViewporter, ()> for WaylandState {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wp_viewporter::WpViewporter,
+        _event: wp_viewporter::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wp_viewport::WpViewport, ()> for WaylandState {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wp_viewport::WpViewport,
+        _event: wp_viewport::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, ()> for WaylandState {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+        _event: wp_fractional_scale_manager_v1::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, u32> for WaylandState {
+    fn event(
+        state: &mut Self,
+        _proxy: &wp_fractional_scale_v1::WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        global_name: &u32,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+            if let Some(out) = state
+                .outputs
+                .iter_mut()
+                .find(|o| o.global_name == *global_name)
+            {
+                if scale >= 60 {
+                    out.fractional_scale_120 = Some(scale);
+                }
+            }
+        }
     }
 }
 

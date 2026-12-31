@@ -3,6 +3,7 @@
 mod assets;
 mod avatar;
 mod config;
+mod ctl;
 mod lang;
 mod platform;
 mod sound;
@@ -62,6 +63,10 @@ fn main() {
     platform::init_dpi_awareness();
 
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(|s| s.as_str()) == Some("ctl") {
+        let code = ctl::run_ctl_cli(&args[2..]);
+        std::process::exit(code);
+    }
     let background_mode = args.iter().any(|a| a == "--background");
     let replace_existing = args.iter().any(|a| a == "--replace");
 
@@ -85,6 +90,7 @@ fn main() {
     sound.set_volume(settings.sound_volume);
 
     let (cmd_tx, cmd_rx) = mpsc::channel::<TrayCommand>();
+    let ctl_cmd_tx = cmd_tx.clone();
 
     // Forward KWin D-Bus signals & global shortcut / single-instance events
     let sound_for_cues = sound.clone();
@@ -146,6 +152,8 @@ fn main() {
     let (main_tx, main_rx) = mpsc::channel::<MainLoopEvent>();
     let active_win_tx: Arc<Mutex<Option<Sender<WindowSignal>>>> = Arc::new(Mutex::new(None));
     let should_quit = Arc::new(AtomicBool::new(false));
+
+    ctl::spawn_ctl_server(shared.clone(), ctl_cmd_tx, should_quit.clone());
 
     // Command router thread: handles tray/hotkey/D-Bus actions immediately whether the GPUI
     // Studio window is open OR closed in the system tray.

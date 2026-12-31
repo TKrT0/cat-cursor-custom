@@ -763,6 +763,7 @@ name = "catcursor-studio"
 version = "1.1.0"
 dependencies = [
  "catcursor-core",
+ "cosmic-text",
  "dirs 6.0.0",
  "futures-util",
  "glow 0.18.0",
@@ -772,6 +773,7 @@ dependencies = [
  "ksni",
  "libpulse-binding",
  "libpulse-simple-binding",
+ "naga",
  "pollster 0.4.0",
  "rfd",
  "serde",
@@ -780,8 +782,10 @@ dependencies = [
  "tiny-skia",
  "wayland-client",
  "wayland-egl",
+ "wayland-protocols 0.31.2",
  "wayland-protocols-wlr",
  "windows-sys 0.59.0",
+ "x11rb",
  "zbus",
 ]
 

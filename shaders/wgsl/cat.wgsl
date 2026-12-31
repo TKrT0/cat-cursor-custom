@@ -37,9 +37,13 @@ struct Prim {
     info: vec4<f32>,
 };
 
+struct PrimBuffer {
+    data: array<Prim, 96>,
+};
+
 @group(0) @binding(0) var<uniform> frame: FrameParams;
 @group(0) @binding(1) var<uniform> u: CatUniforms;
-@group(0) @binding(2) var<storage, read> prims: array<Prim>;
+@group(0) @binding(2) var<uniform> prims: PrimBuffer;
 
 struct VsIn {
     @location(0) position: vec2<f32>,
@@ -120,7 +124,7 @@ fn shade(at: vec2<f32>) -> vec4<f32> {
     var nrm = vec3<f32>(0.0, 0.0, 1.0);
 
     for (var i: i32 = 0; i < n; i = i + 1) {
-        let q = prims[i];
+        let q = prims.data[i];
         let d = cone(p, q.a.xy, q.b.xy, q.a.w, q.b.w);
         D = smin(D, d, q.up.w);
         let ba = q.b.xy - q.a.xy;
@@ -147,7 +151,7 @@ fn shade(at: vec2<f32>) -> vec4<f32> {
     }
 
     if (best < -9e3) { win = nearIdx; wt = nt; }
-    let w = prims[win];
+    let w = prims.data[win];
     let part = i32(w.info.x + 0.5);
     let pat = i32(u.p1.x + 0.5);
     let animal = i32(u.p3.z + 0.5);

@@ -3,6 +3,7 @@
 use super::fx::LayerFx;
 use super::wayland::LayerOutput;
 use catcursor_core::engine::{CatEngine, CatFrameOut};
+use catcursor_core::fx2d::project_toy_screen;
 use catcursor_core::powers::Spark;
 use catcursor_core::rig::Prim;
 use glow::HasContext;
@@ -319,6 +320,7 @@ impl LayerGl {
         frame: &CatFrameOut,
         fx: &mut LayerFx,
         picture_path: &str,
+        says_text: &str,
         mouse_x: f32,
         mouse_y: f32,
         draw_dot: bool,
@@ -327,9 +329,8 @@ impl LayerGl {
         elapsed_secs: f32,
     ) {
         let (ox, oy, ow, oh) = out.logical_bounds();
-        let scale = out.scale.max(1);
-        let buf_w = ow * scale;
-        let buf_h = oh * scale;
+        let eff_scale = out.effective_scale();
+        let (buf_w, buf_h) = out.buffer_dimensions();
         if buf_w < 16 || buf_h < 16 {
             return;
         }
@@ -358,7 +359,14 @@ impl LayerGl {
             let Some(ref wl_surf) = out.surface else {
                 return;
             };
-            wl_surf.set_buffer_scale(scale);
+            if out.uses_fractional_viewport() {
+                wl_surf.set_buffer_scale(1);
+                if let Some(ref vp) = out.viewport {
+                    vp.set_destination(ow, oh);
+                }
+            } else {
+                wl_surf.set_buffer_scale(out.scale.max(1));
+            }
             let Ok(egl_win) = WlEglSurface::new(wl_surf.id(), buf_w, buf_h) else {
                 return;
             };
@@ -391,10 +399,10 @@ impl LayerGl {
         let _ = self.egl_inst.swap_interval(self.display, 0);
 
         let curr_px = (
-            ((dl * scale as f32).floor() as i32 - 2).clamp(0, buf_w),
-            ((dt * scale as f32).floor() as i32 - 2).clamp(0, buf_h),
-            ((dr * scale as f32).ceil() as i32 + 2).clamp(0, buf_w),
-            ((db * scale as f32).ceil() as i32 + 2).clamp(0, buf_h),
+            ((dl * eff_scale).floor() as i32 - 2).clamp(0, buf_w),
+            ((dt * eff_scale).floor() as i32 - 2).clamp(0, buf_h),
+            ((dr * eff_scale).ceil() as i32 + 2).clamp(0, buf_w),
+            ((db * eff_scale).ceil() as i32 + 2).clamp(0, buf_h),
         );
         let draw_x = curr_px.0;
         let draw_y_top = curr_px.1;
@@ -547,6 +555,27 @@ impl LayerGl {
                 self.draw_tex_quad(&mvp, rgba, yw, yh, yl, yt, yw as f32, yh as f32, opacity);
             }
 
+            // 2b. Idle toy behind companion (when companion faces away / above toy)
+            let toy_spot = engine.toy_spot();
+            let toy_pose = project_toy_screen(frame, &toy_spot);
+            if let Some(ref tp) = toy_pose {
+                if tp.behind_cat {
+                    let (rgba, tl, tt, tw, th) = fx.render_toy(tp, look_red);
+                    let draw_sz = (tw as f32) * tp.scale.clamp(0.45, 2.2) * 0.72;
+                    self.draw_tex_quad(
+                        &mvp,
+                        rgba,
+                        tw,
+                        th,
+                        tl,
+                        tt,
+                        draw_sz,
+                        draw_sz,
+                        tp.alpha * opacity,
+                    );
+                }
+            }
+
             // 3. Companion SDF body or Picture Sticker
             if frame.is_picture != 0 && alpha > 0.005 {
                 let st = engine.sticker();
@@ -630,8 +659,29 @@ impl LayerGl {
                 }
             }
 
-            // 4. 2D emotion FX (Zzz, hearts, dizzy stars, meow bubble)
-            if let Some((rgba, fx_l, fx_t, fx_w, fx_h)) = fx.render_fx(frame, elapsed_secs) {
+            // 3b. Idle toy in front of companion
+            if let Some(ref tp) = toy_pose {
+                if !tp.behind_cat {
+                    let (rgba, tl, tt, tw, th) = fx.render_toy(tp, look_red);
+                    let draw_sz = (tw as f32) * tp.scale.clamp(0.45, 2.2) * 0.72;
+                    self.draw_tex_quad(
+                        &mvp,
+                        rgba,
+                        tw,
+                        th,
+                        tl,
+                        tt,
+                        draw_sz,
+                        draw_sz,
+                        tp.alpha * opacity,
+                    );
+                }
+            }
+
+            // 4. 2D emotion FX (Zzz, hearts, dizzy stars, meow speech bubble with text, tap rays)
+            if let Some((rgba, fx_l, fx_t, fx_w, fx_h)) =
+                fx.render_fx(frame, says_text, elapsed_secs)
+            {
                 self.draw_tex_quad(
                     &mvp,
                     rgba,

@@ -31,6 +31,8 @@ pub(super) fn run_layer_overlay_loop(
     let mut wl_state = WaylandState {
         compositor: None,
         layer_shell: None,
+        viewporter: None,
+        fractional_scale_mgr: None,
         outputs: Vec::new(),
     };
     if queue.roundtrip(&mut wl_state).is_err() {
@@ -95,7 +97,7 @@ pub(super) fn run_layer_overlay_loop(
                     oy as f64,
                     ow as f64,
                     oh as f64,
-                    out.scale.max(1) as f32,
+                    out.effective_scale(),
                 ));
             }
         }
@@ -207,6 +209,7 @@ pub(super) fn run_layer_overlay_loop(
                 &frame,
                 &mut fx,
                 &snap.picture_path,
+                &snap.says_text,
                 last_cursor.0 as f32,
                 last_cursor.1 as f32,
                 draw_dot,
