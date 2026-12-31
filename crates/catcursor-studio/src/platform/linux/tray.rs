@@ -17,6 +17,7 @@ pub enum TrayCommand {
     SetHidePointerMode(i32),
     ToggleYarn,
     ToggleSounds,
+    OpenUpdate,
     Quit,
 }
 
@@ -29,6 +30,7 @@ pub struct TraySnapshot {
     pub sounds: bool,
     pub hide_pointer_mode: i32,
     pub window_open: bool,
+    pub update_label: Option<String>,
     pub label_on: String,
     pub label_off: String,
     pub label_state_on: String,
@@ -55,6 +57,7 @@ impl TraySnapshot {
         sounds: bool,
         hide_pointer_mode: i32,
         window_open: bool,
+        update_version: Option<&str>,
         lang: &Lang,
     ) -> Self {
         let current_name = all_styles
@@ -62,6 +65,16 @@ impl TraySnapshot {
             .find(|(id, _)| *id == current_style.id)
             .map(|(_, n)| n.clone())
             .unwrap_or_else(|| current_style.name.clone());
+        let update_label = update_version.map(|v| {
+            let tpl = lang.ui(
+                "Update available: v{v}",
+                "Actualización disponible: v{v}",
+                "Mise à jour disponible : v{v}",
+                "アップデートあり: v{v}",
+                "有新版本可用: v{v}",
+            );
+            tpl.replace("{v}", v)
+        });
         Self {
             current_style,
             current_name,
@@ -70,6 +83,7 @@ impl TraySnapshot {
             sounds,
             hide_pointer_mode,
             window_open,
+            update_label,
             label_on: lang.tr("menu.on", "Turn on"),
             label_off: lang.tr("menu.off", "Turn off"),
             label_state_on: lang.tr("state.on", "On"),
@@ -328,8 +342,22 @@ impl Tray for CatTray {
             ..Default::default()
         };
 
-        vec![
-            header.into(),
+        let mut items: Vec<MenuItem<Self>> = vec![header.into()];
+        if let Some(ref upd_lbl) = self.snap.update_label {
+            items.push(MenuItem::Separator);
+            items.push(
+                StandardItem {
+                    label: upd_lbl.clone(),
+                    icon_name: "system-software-update".into(),
+                    activate: Box::new(|this: &mut Self| {
+                        let _ = this.tx.send(TrayCommand::OpenUpdate);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
+        items.extend([
             MenuItem::Separator,
             toggle.into(),
             char_submenu.into(),
@@ -339,7 +367,8 @@ impl Tray for CatTray {
             MenuItem::Separator,
             open_studio.into(),
             quit.into(),
-        ]
+        ]);
+        items
     }
 }
 
@@ -366,5 +395,9 @@ impl TrayController {
                 t.snap = snap;
             });
         }
+    }
+
+    pub fn notify_update(&self, title: &str, body: &str) {
+        crate::update::send_linux_desktop_notification(title, body);
     }
 }

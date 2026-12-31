@@ -28,6 +28,7 @@ pub enum TrayCommand {
     SetHidePointerMode(i32),
     ToggleYarn,
     ToggleSounds,
+    OpenUpdate,
     Quit,
 }
 
@@ -50,6 +51,7 @@ impl TraySnapshot {
         sounds: bool,
         hide_pointer_mode: i32,
         window_open: bool,
+        _update_version: Option<&str>,
         _lang: &Lang,
     ) -> Self {
         let current_name = all_styles
@@ -77,6 +79,8 @@ impl TrayController {
     }
 
     pub fn update(&self, _snap: TraySnapshot) {}
+
+    pub fn notify_update(&self, _title: &str, _body: &str) {}
 }
 
 pub fn handle_single_instance(

@@ -1,6 +1,6 @@
 # Maintainer: TKrT0
 pkgname=cat-cursor-kde
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Animated animal & superhero cursor companion for Wayland (KDE Plasma 6 KWin & Hyprland/wlroots wlr-layer-shell + GPUI Studio)"
 arch=('x86_64' 'aarch64')

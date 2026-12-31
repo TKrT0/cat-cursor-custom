@@ -11,17 +11,24 @@ pub const CURATED_EMOJIS: [&str; 16] = [
     "👻", "👾", "⭐", "🔥", "⚡", "🌸", "🍕", "💎",
 ];
 
-/// Atelier / Zed-grade precision palette tokens.
-/// Dark: deep carbon-slate studio ground with luminous hairline hierarchy.
-/// Light: neutral gallery stone with clean white inspector plane.
+/// Sora Ink Atelier palette tokens.
+/// Light (Paper & Sumi): crisp gallery light-table + mineral drawer + deep Sumi anchor rail + Vermilion accent.
+/// Dark (Obsidian): matte studio acetate + deep carbon drawer + luminous Cinnabar accent.
 #[derive(Clone, Copy)]
 pub struct Theme {
     pub dark: bool,
+    pub bg_rail: Rgba,
+    pub bg_rail_hover: Rgba,
+    pub bg_rail_active: Rgba,
+    pub fg_rail: Rgba,
+    pub fg_rail_active: Rgba,
     pub bg_canvas: Rgba,
     pub bg_canvas_deep: Rgba,
     pub bg_chrome: Rgba,
     pub bg_inspector: Rgba,
+    pub bg_well: Rgba,
     pub bg_control: Rgba,
+    pub bg_seg_active: Rgba,
     pub bg_hover: Rgba,
     pub bg_dock: Rgba,
     pub bg_popover: Rgba,
@@ -34,8 +41,8 @@ pub struct Theme {
     pub accent: Rgba,
     pub accent_hover: Rgba,
     pub accent_soft: Rgba,
+    pub accent_soft_fg: Rgba,
     pub success: Rgba,
-    pub success_soft: Rgba,
     pub warning: Rgba,
     pub danger: Rgba,
     pub danger_soft: Rgba,
@@ -46,72 +53,86 @@ impl Theme {
         if dark {
             Self {
                 dark: true,
-                bg_canvas: rgb(0x111318),
-                bg_canvas_deep: rgb(0x0B0D11),
-                bg_chrome: rgb(0x14171E),
-                bg_inspector: rgb(0x151820),
-                bg_control: rgb(0x1C202A),
-                bg_hover: rgb(0x232936),
-                bg_dock: rgba(0x161A22EE),
-                bg_popover: rgb(0x191D26),
-                bg_scrim: rgba(0x05060999),
-                border_hairline: rgb(0x222734),
-                border_strong: rgb(0x323A4C),
-                text_primary: rgb(0xEEF1F6),
-                text_secondary: rgb(0x9EA8B8),
-                text_muted: rgb(0x7A8598),
-                accent: if red { rgb(0xE85D75) } else { rgb(0xE5B437) },
-                accent_hover: if red { rgb(0xF3748A) } else { rgb(0xF2C652) },
-                accent_soft: if red { rgb(0x2C1720) } else { rgb(0x2B2313) },
-                success: rgb(0x3DD68C),
-                success_soft: rgb(0x122A20),
+                bg_rail: rgb(0x090B0E),
+                bg_rail_hover: rgb(0x141820),
+                bg_rail_active: rgb(0x202633),
+                fg_rail: rgb(0x8A94A6),
+                fg_rail_active: rgb(0xF4F6FA),
+                bg_canvas: rgb(0x0D0F13),
+                bg_canvas_deep: rgb(0x0A0C10),
+                bg_chrome: rgb(0x0D0F13),
+                bg_inspector: rgb(0x14171D),
+                bg_well: rgb(0x0F1218),
+                bg_control: rgb(0x1B1F28),
+                bg_seg_active: rgb(0x272E3B),
+                bg_hover: rgb(0x1C2029),
+                bg_dock: rgba(0x1B1F28F2),
+                bg_popover: rgb(0x1B1F28),
+                bg_scrim: rgba(0x07090DAA),
+                border_hairline: rgb(0x232833),
+                border_strong: rgb(0x374051),
+                text_primary: rgb(0xF3F5F8),
+                text_secondary: rgb(0xB4BDCB),
+                text_muted: rgb(0x8C96A8),
+                accent: if red { rgb(0xE24426) } else { rgb(0x38A3C7) },
+                accent_hover: if red { rgb(0xF05436) } else { rgb(0x54B7D8) },
+                accent_soft: if red { rgb(0x2D1816) } else { rgb(0x142730) },
+                accent_soft_fg: if red { rgb(0xFFA594) } else { rgb(0x8AD6EE) },
+                success: rgb(0x34D399),
                 warning: rgb(0xF0B429),
-                danger: rgb(0xEF4444),
-                danger_soft: rgb(0x2E1519),
+                danger: rgb(0xDC3838),
+                danger_soft: rgb(0x301417),
             }
         } else {
             Self {
                 dark: false,
-                bg_canvas: rgb(0xF3F2EE),
-                bg_canvas_deep: rgb(0xE8E6DF),
-                bg_chrome: rgb(0xECEAE4),
-                bg_inspector: rgb(0xFAF9F6),
-                bg_control: rgb(0xF0EEE8),
-                bg_hover: rgb(0xE5E2DA),
-                bg_dock: rgba(0xFFFFFFEE),
+                bg_rail: rgb(0x111318),
+                bg_rail_hover: rgb(0x1D212B),
+                bg_rail_active: rgb(0x272D3B),
+                fg_rail: rgb(0x9AA3B5),
+                fg_rail_active: rgb(0xF7F8FA),
+                bg_canvas: rgb(0xFFFFFF),
+                bg_canvas_deep: rgb(0xF8F9FB),
+                bg_chrome: rgb(0xFFFFFF),
+                bg_inspector: rgb(0xF4F5F7),
+                bg_well: rgb(0xE8EBF0),
+                bg_control: rgb(0xFFFFFF),
+                bg_seg_active: rgb(0xFFFFFF),
+                bg_hover: rgb(0xEBEEF2),
+                bg_dock: rgba(0xFFFFFFF2),
                 bg_popover: rgb(0xFFFFFF),
-                bg_scrim: rgba(0x10121866),
-                border_hairline: rgb(0xDDDAD1),
-                border_strong: rgb(0xC3BEB2),
-                text_primary: rgb(0x15171C),
-                text_secondary: rgb(0x4D525D),
-                text_muted: rgb(0x626875),
-                accent: if red { rgb(0xC23A54) } else { rgb(0xA67606) },
-                accent_hover: if red { rgb(0xA92D45) } else { rgb(0x8D6304) },
-                accent_soft: if red { rgb(0xFCECEF) } else { rgb(0xFBF3DC) },
-                success: rgb(0x15803D),
-                success_soft: rgb(0xE7F6ED),
+                bg_scrim: rgba(0x11131866),
+                border_hairline: rgb(0xE0E4EC),
+                border_strong: rgb(0xC2C9D6),
+                text_primary: rgb(0x111318),
+                text_secondary: rgb(0x464F5E),
+                text_muted: rgb(0x5C6678),
+                accent: if red { rgb(0xD9381E) } else { rgb(0x145975) },
+                accent_hover: if red { rgb(0xBC2D16) } else { rgb(0x0F475E) },
+                accent_soft: if red { rgb(0xFDECE8) } else { rgb(0xE5F1F6) },
+                accent_soft_fg: if red { rgb(0x9E2410) } else { rgb(0x0F475E) },
+                success: rgb(0x137347),
                 warning: rgb(0xB45309),
-                danger: rgb(0xDC2626),
-                danger_soft: rgb(0xFEECEC),
+                danger: rgb(0xB91C1C),
+                danger_soft: rgb(0xFDECEC),
             }
         }
     }
 
     pub fn tooltip_bg(self) -> Rgba {
         if self.dark {
-            rgb(0x222734)
+            rgb(0x232833)
         } else {
-            rgb(0x1C1F26)
+            rgb(0x111318)
         }
     }
 
     pub fn tooltip_fg(self) -> Rgba {
-        rgb(0xF2F4F8)
+        rgb(0xF3F5F8)
     }
 
     pub fn floating_shadow(self) -> Vec<BoxShadow> {
-        let alpha = if self.dark { 0.45 } else { 0.14 };
+        let alpha = if self.dark { 0.44 } else { 0.10 };
         vec![
             BoxShadow {
                 color: Hsla {
@@ -120,26 +141,26 @@ impl Theme {
                     l: 0.0,
                     a: alpha,
                 },
-                offset: point(px(0.0), px(10.0)),
-                blur_radius: px(28.0),
-                spread_radius: px(-4.0),
+                offset: point(px(0.0), px(8.0)),
+                blur_radius: px(24.0),
+                spread_radius: px(-2.0),
             },
             BoxShadow {
                 color: Hsla {
                     h: 0.0,
                     s: 0.0,
                     l: 0.0,
-                    a: alpha * 0.5,
+                    a: alpha * 0.55,
                 },
-                offset: point(px(0.0), px(2.0)),
-                blur_radius: px(6.0),
+                offset: point(px(0.0), px(1.0)),
+                blur_radius: px(3.0),
                 spread_radius: px(0.0),
             },
         ]
     }
 
     pub fn palette_shadow(self) -> Vec<BoxShadow> {
-        let alpha = if self.dark { 0.62 } else { 0.22 };
+        let alpha = if self.dark { 0.58 } else { 0.16 };
         vec![BoxShadow {
             color: Hsla {
                 h: 0.0,
@@ -147,9 +168,9 @@ impl Theme {
                 l: 0.0,
                 a: alpha,
             },
-            offset: point(px(0.0), px(18.0)),
-            blur_radius: px(48.0),
-            spread_radius: px(-6.0),
+            offset: point(px(0.0), px(16.0)),
+            blur_radius: px(40.0),
+            spread_radius: px(-4.0),
         }]
     }
 }
@@ -175,12 +196,6 @@ pub fn format_hex(r: u8, g: u8, b: u8) -> String {
 pub fn hex_to_rgba(hex: &str) -> Rgba {
     let (r, g, b) = parse_rgb(hex);
     rgb(((r as u32) << 16) | ((g as u32) << 8) | (b as u32))
-}
-
-pub fn hex_to_hsla_alpha(hex: &str, alpha: f32) -> Hsla {
-    let mut c: Hsla = hex_to_rgba(hex).into();
-    c.a = alpha;
-    c
 }
 
 pub fn rgb_to_hsv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {

@@ -1,7 +1,7 @@
 use gpui::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
-/// Embedded crisp 1.75px-stroke SVG vector icons (zero emoji UI icons).
+/// Embedded crisp 1.8px-stroke SVG vector icons (zero emoji UI icons).
 pub struct StudioAssets;
 
 fn wrap_svg(body: &str) -> String {
@@ -77,6 +77,40 @@ impl AssetSource for StudioAssets {
             ),
             "icons/keyboard.svg" => Some(
                 r#"<rect x="2" y="5" width="20" height="14" rx="2"/><line x1="6" y1="9" x2="6.01" y2="9"/><line x1="10" y1="9" x2="10.01" y2="9"/><line x1="14" y1="9" x2="14.01" y2="9"/><line x1="18" y1="9" x2="18.01" y2="9"/><line x1="7" y1="15" x2="17" y2="15"/>"#,
+            ),
+            "icons/chevron-down.svg" => Some(r#"<polyline points="6 9 12 15 18 9"/>"#),
+            "icons/chevron-up.svg" => Some(r#"<polyline points="18 15 12 9 6 15"/>"#),
+            "icons/chevron-left.svg" => Some(r#"<polyline points="15 18 9 12 15 6"/>"#),
+            "icons/chevron-right.svg" => Some(r#"<polyline points="9 18 15 12 9 6"/>"#),
+            "icons/panel-left.svg" => Some(
+                r#"<rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="4" x2="9" y2="20"/>"#,
+            ),
+            "icons/sp-cat.svg" => {
+                Some(r#"<path d="M4.5 11 6.5 4.5 10.5 8h3l4-3.5 2 6.5a7.5 7.5 0 0 1-15 0Z"/>"#)
+            }
+            "icons/sp-fox.svg" => {
+                Some(r#"<path d="M4 10.5 6 3.5 10.5 8h3L18 3.5l2 7-8 9.5-8-9.5Z"/>"#)
+            }
+            "icons/sp-bunny.svg" => Some(
+                r#"<ellipse cx="9" cy="7" rx="2.2" ry="4.8"/><ellipse cx="15" cy="7" rx="2.2" ry="4.8"/><circle cx="12" cy="15.5" r="5.2"/>"#,
+            ),
+            "icons/sp-bear.svg" => Some(
+                r#"<circle cx="6.5" cy="7.5" r="2.6"/><circle cx="17.5" cy="7.5" r="2.6"/><circle cx="12" cy="13.8" r="6.2"/>"#,
+            ),
+            "icons/sp-dog.svg" => Some(
+                r#"<path d="M6.5 9c-2.6.6-3.6 3.8-2.6 6.2M17.5 9c2.6.6 3.6 3.8 2.6 6.2"/><circle cx="12" cy="13.2" r="5.8"/>"#,
+            ),
+            "icons/sp-raccoon.svg" => Some(
+                r#"<path d="M5 10 6.5 5l3.5 2.5h4L17.5 5 19 10a7 7 0 0 1-14 0Z"/><path d="M7.5 11.5h3M13.5 11.5h3"/>"#,
+            ),
+            "icons/sp-rock.svg" => Some(
+                r#"<path d="M5 16.5 6.5 9.5 11 6.5 17 8.5 19.5 15.5 15 18H8.5L5 16.5Z"/>"#,
+            ),
+            "icons/sp-rat.svg" => Some(
+                r#"<circle cx="7.5" cy="7.5" r="3"/><circle cx="16.5" cy="7.5" r="3"/><path d="M7 12c0 3.2 2.2 6.5 5 7.5 2.8-1 5-4.3 5-7.5"/>"#,
+            ),
+            "icons/download.svg" => Some(
+                r#"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>"#,
             ),
             _ => None,
         };

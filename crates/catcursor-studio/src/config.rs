@@ -37,6 +37,10 @@ pub struct AppSettings {
     pub red_look: bool,
     #[serde(default = "default_true")]
     pub dark_mode: bool,
+    #[serde(default = "default_true")]
+    pub check_updates: bool,
+    #[serde(default)]
+    pub dismissed_update_version: String,
 }
 
 fn default_selected() -> String {
@@ -79,6 +83,8 @@ impl Default for AppSettings {
             language: String::new(),
             red_look: true,
             dark_mode: true,
+            check_updates: true,
+            dismissed_update_version: String::new(),
         }
     }
 }

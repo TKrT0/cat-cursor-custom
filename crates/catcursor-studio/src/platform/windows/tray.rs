@@ -14,8 +14,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
-    NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
@@ -29,6 +29,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const WM_TRAY_CALLBACK: u32 = WM_USER + 201;
 const WM_TRAY_REFRESH: u32 = WM_USER + 202;
 const WM_TRAY_QUIT: u32 = WM_USER + 203;
+const WM_TRAY_NOTIFY: u32 = WM_USER + 204;
+const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 
 const ID_TOGGLE_ENABLED: usize = 1001;
 const ID_SURPRISE: usize = 1002;
@@ -36,6 +38,7 @@ const ID_YARN: usize = 1003;
 const ID_SOUNDS: usize = 1004;
 const ID_STUDIO: usize = 1005;
 const ID_QUIT: usize = 1006;
+const ID_OPEN_UPDATE: usize = 1007;
 const ID_PTR_SMART: usize = 1010;
 const ID_PTR_ALWAYS: usize = 1011;
 const ID_PTR_KEEP: usize = 1012;
@@ -52,6 +55,7 @@ pub enum TrayCommand {
     SetHidePointerMode(i32),
     ToggleYarn,
     ToggleSounds,
+    OpenUpdate,
     Quit,
 }
 
@@ -64,6 +68,7 @@ pub struct TraySnapshot {
     pub sounds: bool,
     pub hide_pointer_mode: i32,
     pub window_open: bool,
+    pub update_label: Option<String>,
     pub label_on: String,
     pub label_off: String,
     pub label_state_on: String,
@@ -89,6 +94,7 @@ impl TraySnapshot {
         sounds: bool,
         hide_pointer_mode: i32,
         window_open: bool,
+        update_version: Option<&str>,
         lang: &Lang,
     ) -> Self {
         let current_name = all_styles
@@ -96,6 +102,16 @@ impl TraySnapshot {
             .find(|(id, _)| *id == current_style.id)
             .map(|(_, n)| n.clone())
             .unwrap_or_else(|| current_style.name.clone());
+        let update_label = update_version.map(|v| {
+            let tpl = lang.ui(
+                "Update available: v{v}",
+                "Actualización disponible: v{v}",
+                "Mise à jour disponible : v{v}",
+                "アップデートあり: v{v}",
+                "有新版本可用: v{v}",
+            );
+            tpl.replace("{v}", v)
+        });
         Self {
             current_style,
             current_name,
@@ -104,6 +120,7 @@ impl TraySnapshot {
             sounds,
             hide_pointer_mode,
             window_open,
+            update_label,
             label_on: lang.tr("menu.on", "Turn on"),
             label_off: lang.tr("menu.off", "Turn off"),
             label_state_on: lang.tr("state.on", "On"),
@@ -145,6 +162,7 @@ struct SharedTray {
     snap: TraySnapshot,
     tx: Sender<TrayCommand>,
     hicon: HICON,
+    pending_notice: Option<(String, String)>,
 }
 
 unsafe impl Send for SharedTray {}
@@ -263,6 +281,11 @@ unsafe fn show_context_menu(hwnd: HWND) {
     };
     let header = wide(&format!("{} ({})", snap.current_name, state_txt));
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, header.as_ptr());
+    if let Some(ref upd_lbl) = snap.update_label {
+        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        let upd_w = wide(upd_lbl);
+        AppendMenuW(menu, MF_STRING, ID_OPEN_UPDATE, upd_w.as_ptr());
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
 
     let toggle_lbl = wide(&format!(
@@ -374,6 +397,9 @@ unsafe fn show_context_menu(hwnd: HWND) {
                 TrayCommand::OpenStudio
             });
         }
+        ID_OPEN_UPDATE => {
+            let _ = tx.send(TrayCommand::OpenUpdate);
+        }
         ID_QUIT => {
             let _ = tx.send(TrayCommand::Quit);
         }
@@ -414,12 +440,41 @@ unsafe extern "system" fn tray_wnd_proc(
                 WM_RBUTTONUP => {
                     show_context_menu(hwnd);
                 }
+                NIN_BALLOONUSERCLICK => {
+                    if let Some(shared) = TRAY_STATE.get() {
+                        if let Ok(st) = shared.lock() {
+                            let _ = st.tx.send(TrayCommand::OpenUpdate);
+                        }
+                    }
+                }
                 _ => {}
             }
             0
         }
         WM_TRAY_REFRESH => {
             update_notify_icon(hwnd, false);
+            0
+        }
+        WM_TRAY_NOTIFY => {
+            if let Some(shared) = TRAY_STATE.get() {
+                if let Ok(mut st) = shared.lock() {
+                    if let Some((title, body)) = st.pending_notice.take() {
+                        let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+                        nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+                        nid.hWnd = hwnd;
+                        nid.uID = 1;
+                        nid.uFlags = NIF_INFO;
+                        nid.dwInfoFlags = NIIF_INFO;
+                        for (i, ch) in title.encode_utf16().take(63).enumerate() {
+                            nid.szInfoTitle[i] = ch;
+                        }
+                        for (i, ch) in body.encode_utf16().take(255).enumerate() {
+                            nid.szInfo[i] = ch;
+                        }
+                        Shell_NotifyIconW(NIM_MODIFY, &nid);
+                    }
+                }
+            }
             0
         }
         WM_TRAY_QUIT => {
@@ -445,6 +500,7 @@ impl TrayController {
             snap,
             tx,
             hicon: std::ptr::null_mut(),
+            pending_notice: None,
         })));
         let hwnd_raw = Arc::new(Mutex::new(0usize));
         let hwnd_out = hwnd_raw.clone();
@@ -510,6 +566,21 @@ impl TrayController {
             if *raw != 0 {
                 unsafe {
                     PostMessageW(*raw as HWND, WM_TRAY_REFRESH, 0, 0);
+                }
+            }
+        }
+    }
+
+    pub fn notify_update(&self, title: &str, body: &str) {
+        if let Some(shared) = TRAY_STATE.get() {
+            if let Ok(mut st) = shared.lock() {
+                st.pending_notice = Some((title.to_string(), body.to_string()));
+            }
+        }
+        if let Ok(raw) = self.hwnd_raw.lock() {
+            if *raw != 0 {
+                unsafe {
+                    PostMessageW(*raw as HWND, WM_TRAY_NOTIFY, 0, 0);
                 }
             }
         }

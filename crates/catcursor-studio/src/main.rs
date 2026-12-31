@@ -9,6 +9,7 @@ mod sound;
 mod stage_gl;
 mod theme;
 mod ui;
+mod update;
 
 use assets::StudioAssets;
 use catcursor_core::math::Rng;
@@ -124,6 +125,7 @@ fn main() {
         kwin_outdated: false,
         kwin_debug: String::new(),
         window_open: !background_mode,
+        available_update: None,
         revision: 1,
     };
 
@@ -134,6 +136,7 @@ fn main() {
         state.settings.sounds,
         state.settings.hide_pointer_mode,
         state.window_open,
+        None,
         &state.lang,
     );
     state.tray = Some(TrayController::spawn(initial_snap, cmd_tx));
@@ -201,6 +204,77 @@ fn main() {
                             let mut st = shared.lock().unwrap();
                             st.apply_tray_command(other);
                         }
+                    }
+                }
+            })
+            .ok();
+    }
+
+    // Background update checker: waits 4s after startup so launch is instant, checks GitHub
+    // Releases once and then every 6 hours while running in the system tray.
+    {
+        let shared = shared.clone();
+        let should_quit = should_quit.clone();
+        std::thread::Builder::new()
+            .name("cat-update-check".into())
+            .spawn(move || {
+                let sleep_interruptible = |total_secs: u64, quit: &AtomicBool| -> bool {
+                    for _ in 0..(total_secs * 2) {
+                        if quit.load(Ordering::SeqCst) {
+                            return false;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                    }
+                    !quit.load(Ordering::SeqCst)
+                };
+
+                if !sleep_interruptible(4, &should_quit) {
+                    return;
+                }
+
+                let mut last_notified: Option<String> = None;
+                loop {
+                    let enabled = shared
+                        .lock()
+                        .map(|st| st.settings.check_updates)
+                        .unwrap_or(false);
+                    if enabled {
+                        if let Some(info) = update::fetch_latest_release() {
+                            if let Ok(mut st) = shared.lock() {
+                                let should_notify =
+                                    last_notified.as_deref() != Some(info.version.as_str())
+                                        && st.settings.dismissed_update_version != info.version;
+                                st.available_update = Some(info.clone());
+                                st.revision += 1;
+                                st.sync_tray();
+                                if should_notify {
+                                    let title = st
+                                        .lang
+                                        .ui(
+                                            "Cat Cursor v{v} available",
+                                            "Cat Cursor v{v} disponible",
+                                            "Cat Cursor v{v} disponible",
+                                            "Cat Cursor v{v} が利用可能",
+                                            "Cat Cursor v{v} 已发布",
+                                        )
+                                        .replace("{v}", &info.version);
+                                    let body = st.lang.ui(
+                                        "Open Studio or the tray menu to download the new version.",
+                                        "Abre Studio o el menú de bandeja para descargar la nueva versión.",
+                                        "Ouvrez Studio ou le menu de la barre pour télécharger la mise à jour.",
+                                        "Studio またはトレイメニューから新バージョンをダウンロードできます。",
+                                        "打开 Studio 或托盘菜单即可下载新版本。",
+                                    );
+                                    if let Some(ref tray) = st.tray {
+                                        tray.notify_update(&title, &body);
+                                    }
+                                    last_notified = Some(info.version);
+                                }
+                            }
+                        }
+                    }
+                    if !sleep_interruptible(6 * 60 * 60, &should_quit) {
+                        break;
                     }
                 }
             })
