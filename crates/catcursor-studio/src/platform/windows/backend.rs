@@ -487,6 +487,20 @@ unsafe fn check_higher_band_under_cursor(
             }
         }
 
+        // Layer 2b: Windows 11 Quick Settings / Action Center / Notification Center / Start Menu
+        // (top-level WS_EX_TOPMOST CoreWindow / ControlCenterWindow) and our Bento Tray Flyout.
+        // Normal WinUI/UWP apps have root ApplicationFrameWindow without WS_EX_TOPMOST, so they
+        // keep the full animated cat while Action Center / tray flyouts seamlessly show Mini-Cat.
+        if cls_root == "Windows.UI.Core.CoreWindow"
+            || cls_root == "ControlCenterWindow"
+            || cls_root == "CatCursorTrayFlyout"
+        {
+            let ex = GetWindowLongW(target, GWL_EXSTYLE) as u32;
+            if (ex & WS_EX_TOPMOST) != 0 {
+                return true;
+            }
+        }
+
         // Layer 3: Known Windows Shell / Task Manager classes
         let mut is_shell = is_windows_shell_overlay_class(&cls_root);
         if !is_shell && hit != target {
