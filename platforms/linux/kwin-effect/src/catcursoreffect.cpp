@@ -758,13 +758,37 @@ void CatCursorEffect::prePaintScreen(ScreenPrePaintData &data)
             m_pointerPos = effects->cursorPos();
             m_overWindowChrome = isPointerOverWindowChrome();
 
-            if (m_yarn.present != 0) {
-                const Rect vg = effects->virtualScreenGeometry();
-                if (vg.width() > 64 && vg.height() > 64) {
-                    cat_engine_yarn_set_bounds(m_engine, vg.left(), vg.top(), vg.right(), vg.bottom());
-                } else if (LogicalOutput *out = effects->screenAt(m_pointerPos.toPoint())) {
-                    const Rect g = out->geometry();
-                    cat_engine_yarn_set_bounds(m_engine, g.left(), g.top(), g.right(), g.bottom());
+            if (m_yarn.present != 0 || (m_stepCounter % 60) == 0) {
+                const auto screens = effects->screens();
+                if (!screens.isEmpty()) {
+                    CatMonitorRect mons[32];
+                    size_t monCount = 0;
+                    uint32_t maxHz = 60;
+                    for (LogicalOutput *out : screens) {
+                        if (!out || monCount >= 32) continue;
+                        const Rect g = out->geometry();
+                        if (g.width() > 64 && g.height() > 64) {
+                            mons[monCount++] = CatMonitorRect{
+                                static_cast<double>(g.left()),
+                                static_cast<double>(g.top()),
+                                static_cast<double>(g.width()),
+                                static_cast<double>(g.height()),
+                                static_cast<float>(out->scale()),
+                                0u,
+                            };
+                        }
+                        const uint32_t hz = static_cast<uint32_t>(out->refreshRate() / 1000);
+                        if (hz > maxHz) maxHz = hz;
+                    }
+                    if (monCount > 0) {
+                        cat_engine_set_monitors(m_engine, mons, monCount);
+                    }
+                    cat_engine_set_max_fps(m_engine, std::clamp(maxHz, 60u, 240u));
+                } else if (m_yarn.present != 0) {
+                    const Rect vg = effects->virtualScreenGeometry();
+                    if (vg.width() > 64 && vg.height() > 64) {
+                        cat_engine_yarn_set_bounds(m_engine, vg.left(), vg.top(), vg.right(), vg.bottom());
+                    }
                 }
             }
 

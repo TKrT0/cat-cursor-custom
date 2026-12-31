@@ -193,6 +193,22 @@ impl CatFrameOut {
     }
 }
 
+/// Discrete simulation events emitted during [`CatEngine::step`] (zero-alloc reusable queue).
+///
+/// Preferred over the scalar `CatFrameOut::cue` in Rust backends so sub-stepped ticks never
+/// drop simultaneous audio or state-change cues.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EngineEvent {
+    /// Play a vocal/action sound cue for `(act, animal)` with intensity `loudness` (`0.0..=1.0`).
+    SoundCue {
+        act: u32,
+        animal: u32,
+        loudness: f32,
+    },
+    /// Interactive desktop yarn ball appeared or disappeared.
+    YarnChanged { present: bool },
+}
+
 pub struct CatEngine {
     builtins: Vec<Style>,
     current: Style,
@@ -208,6 +224,8 @@ pub struct CatEngine {
     spark_scratch: SparkScratch,
     last_toy: CatToySpot,
     last_sticker: StickerTransform,
+    events: Vec<EngineEvent>,
+    last_yarn_present: bool,
     preview_mode: bool,
     max_fps: u32,
     rng: Rng,
@@ -232,10 +250,18 @@ impl CatEngine {
             spark_scratch: SparkScratch::with_capacity(128),
             last_toy: CatToySpot::default(),
             last_sticker: StickerTransform::default(),
+            events: Vec::with_capacity(8),
+            last_yarn_present: false,
             preview_mode: false,
             max_fps: 60,
             rng: Rng::from_time(),
         }
+    }
+
+    /// Returns all discrete events emitted during the most recent [`Self::step`] call.
+    #[inline]
+    pub fn events(&self) -> &[EngineEvent] {
+        &self.events
     }
 
     /// Sets the target active refresh rate (clamped to `30..=240` Hz) for adaptive `want_fps`
@@ -444,6 +470,7 @@ impl CatEngine {
 
         let was_x = self.follower.pos_x;
         let was_y = self.follower.pos_y;
+        self.events.clear();
 
         // Deterministic sub-stepping: caps each physics integration step to <= 1/60s so lag spikes
         // never overshoot springs while high-refresh ticks (120/144/240Hz) run in a single step.
@@ -467,6 +494,7 @@ impl CatEngine {
                 }
             }
         } else {
+            let animal_id = self.current.animal as u32;
             for step_idx in 0..substeps {
                 let first = step_idx == 0;
                 let sample = MouseSample {
@@ -491,13 +519,26 @@ impl CatEngine {
                     window_event: if first { input.window_event } else { 0 },
                 };
                 self.follower.step(sub_dt, sample);
-                if frame_cue.is_none() {
-                    frame_cue = self.follower.cue;
+                if let Some(cue_act) = self.follower.cue {
+                    if frame_cue.is_none() {
+                        frame_cue = Some(cue_act);
+                    }
+                    self.events.push(EngineEvent::SoundCue {
+                        act: cue_act as u32,
+                        animal: animal_id,
+                        loudness: self.follower.anim.loudness,
+                    });
                 }
                 self.yarn
                     .step(sub_dt, input.screen_x, input.screen_y, input.left != 0);
             }
             self.follower.cue = frame_cue;
+            if self.yarn.present != self.last_yarn_present {
+                self.last_yarn_present = self.yarn.present;
+                self.events.push(EngineEvent::YarnChanged {
+                    present: self.yarn.present,
+                });
+            }
         }
 
         if !self.preview_mode {

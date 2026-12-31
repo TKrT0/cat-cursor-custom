@@ -440,6 +440,8 @@ mod tests {
             (Act::Sleep, 3usize),
             (Act::Purr, 4usize),
             (Act::Fall, 3usize),
+            (Act::LeftPaw, 3usize),
+            (Act::BothPaws, 5usize),
             (Act::Meow, 4usize),
         ] {
             engine.preview_act(act);
@@ -538,5 +540,26 @@ mod tests {
         );
         assert_eq!(active.want_fps, 144);
         assert!(active.prim_count > 0);
+
+        // Verify discrete EngineEvent queue emits SoundCue and YarnChanged
+        engine.toggle_yarn(500.0, 500.0, 0.0, 0.0, 1920.0, 1080.0);
+        let _ = engine.step(
+            1.0 / 60.0,
+            CatMouseInput {
+                screen_x: 800.0,
+                screen_y: 400.0,
+                has_volume: 1,
+                volume: 0.8,
+                ..Default::default()
+            },
+        );
+        assert!(engine
+            .events()
+            .iter()
+            .any(|e| matches!(e, crate::engine::EngineEvent::SoundCue { .. })));
+        assert!(engine
+            .events()
+            .iter()
+            .any(|e| matches!(e, crate::engine::EngineEvent::YarnChanged { present: true })));
     }
 }

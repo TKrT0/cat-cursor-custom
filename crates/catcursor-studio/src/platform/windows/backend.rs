@@ -2,7 +2,9 @@
 
 use crate::avatar::make_cursor_bgra;
 use crate::platform::{DesktopBackend, PlatformEvent};
-use catcursor_core::engine::{CatConfig, CatEngine, CatFrameOut, CatMouseInput};
+use catcursor_core::engine::{
+    CatConfig, CatEngine, CatFrameOut, CatMouseInput, EngineEvent, MonitorRect,
+};
 use catcursor_core::fx2d::render_yarn_ball_bgra;
 use catcursor_core::json::style_from_json;
 use catcursor_core::powers::Spark;
@@ -15,16 +17,18 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    GetLastError, COLORREF, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+    GetLastError, BOOL, COLORREF, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE,
+    WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreateBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC,
-    DeleteObject, DrawTextW, EndPaint, GetDC, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow,
-    ReleaseDC, SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER,
-    ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CLIP_DEFAULT_PRECIS,
-    DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_NOPREFIX,
-    DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, HBITMAP, HDC, HFONT, HMONITOR, MONITORINFO,
-    MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, TRANSPARENT,
+    DeleteObject, DrawTextW, EndPaint, EnumDisplayMonitors, GetDC, GetMonitorInfoW,
+    MonitorFromPoint, MonitorFromWindow, ReleaseDC, SelectObject, SetBkMode, SetTextColor,
+    AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    BLENDFUNCTION, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS,
+    DT_CALCRECT, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, HBITMAP,
+    HDC, HFONT, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+    TRANSPARENT,
 };
 use windows_sys::Win32::Graphics::OpenGL::{
     wglCreateContext, wglDeleteContext, wglGetProcAddress, wglMakeCurrent, ChoosePixelFormat,
@@ -161,6 +165,44 @@ impl Drop for WinTimerResGuard {
                 let _ = end_fn(1);
             }
         }
+    }
+}
+
+unsafe extern "system" fn enum_monitors_proc(
+    hmon: HMONITOR,
+    _hdc: HDC,
+    rect_ptr: *mut RECT,
+    data: LPARAM,
+) -> BOOL {
+    if rect_ptr.is_null() || data == 0 {
+        return 1;
+    }
+    let out = unsafe { &mut *(data as *mut Vec<MonitorRect>) };
+    let r = unsafe { *rect_ptr };
+    let w = (r.right - r.left) as f64;
+    let h = (r.bottom - r.top) as f64;
+    if w > 64.0 && h > 64.0 {
+        let mid = POINT {
+            x: r.left + (r.right - r.left) / 2,
+            y: r.top + (r.bottom - r.top) / 2,
+        };
+        let _ = hmon;
+        let scale = monitor_dpi_scale(mid) as f32;
+        out.push(MonitorRect::new(r.left as f64, r.top as f64, w, h, scale));
+    }
+    1
+}
+
+/// Enumerates exact multi-monitor desktop rectangles for accurate L-shaped yarn bouncing.
+fn collect_windows_monitors(out: &mut Vec<MonitorRect>) {
+    out.clear();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(enum_monitors_proc),
+            (out as *mut Vec<MonitorRect>) as LPARAM,
+        );
     }
 }
 
@@ -3008,10 +3050,16 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             let r_clicks = hs.right_clicks.swap(0, Ordering::Relaxed) as i32;
             let m_clicks = hs.middle_clicks.swap(0, Ordering::Relaxed) as i32;
 
-            // Keep multi-monitor virtual desktop bounds fresh and allow grabbing / dismissing the yarn ball
+            // Keep multi-monitor desktop topology fresh and allow grabbing / dismissing the yarn ball
             let ys_pre = engine.yarn_state();
             if ys_pre.present != 0 {
-                engine.yarn_set_bounds(vx, vy, vx + vw, vy + vh);
+                let mut win_mons = Vec::with_capacity(4);
+                collect_windows_monitors(&mut win_mons);
+                if !win_mons.is_empty() {
+                    engine.set_monitors(&win_mons);
+                } else {
+                    engine.yarn_set_bounds(vx, vy, vx + vw, vy + vh);
+                }
                 if (l_clicks > 0 || r_clicks > 0)
                     && engine.yarn_hit_test(pt.x as f64, pt.y as f64)
                 {
@@ -3050,8 +3098,10 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             }
 
             let frame = engine.step(dt, input);
-            if frame.cue >= 0 {
-                let _ = events_tx.send(KWinEvent::SoundCue(frame.cue, frame.animal as i32));
+            for ev in engine.events() {
+                if let EngineEvent::SoundCue { act, animal, .. } = *ev {
+                    let _ = events_tx.send(KWinEvent::SoundCue(act as i32, animal as i32));
+                }
             }
 
             // Lazily recover WGL context if a GPU driver reset / Studio reopen invalidated it

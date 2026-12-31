@@ -229,6 +229,46 @@ impl LayerFx {
                         );
                     }
                 }
+                Fx2dCmd::TapLine {
+                    ax,
+                    ay,
+                    bx,
+                    by,
+                    stroke_width,
+                    rgba,
+                } => {
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(ax, ay);
+                    pb.line_to(bx, by);
+                    if let Some(path) = pb.finish() {
+                        let halo_stroke = Stroke {
+                            width: stroke_width + 2.0,
+                            line_cap: LineCap::Round,
+                            ..Default::default()
+                        };
+                        paint.set_color_rgba8(24, 28, 36, (rgba[3] as u16 * 3 / 4) as u8);
+                        self.fx_pixmap.stroke_path(
+                            &path,
+                            &paint,
+                            &halo_stroke,
+                            Transform::identity(),
+                            None,
+                        );
+                        let stroke = Stroke {
+                            width: stroke_width,
+                            line_cap: LineCap::Round,
+                            ..Default::default()
+                        };
+                        paint.set_color_rgba8(rgba[0], rgba[1], rgba[2], rgba[3]);
+                        self.fx_pixmap.stroke_path(
+                            &path,
+                            &paint,
+                            &stroke,
+                            Transform::identity(),
+                            None,
+                        );
+                    }
+                }
             }
         }
 

@@ -57,6 +57,15 @@ pub enum Fx2dCmd {
         radius: f32,
         alpha: u8,
     },
+    /// Comic tap-burst ray around a paw click (`LeftPaw` / `RightPaw` / `BothPaws`).
+    TapLine {
+        ax: f32,
+        ay: f32,
+        bx: f32,
+        by: f32,
+        stroke_width: f32,
+        rgba: [u8; 4],
+    },
 }
 
 /// Logical dimensions of the local 2D FX canvas emitted by [`build_fx2d_into`].
@@ -156,6 +165,31 @@ pub fn build_fx2d_into(
                         cy: cy + ((frame.anim_t * 14.0 + i as f32).sin() * 1.8),
                         radius: 2.3,
                         alpha,
+                    });
+                }
+            }
+        }
+        Act::LeftPaw | Act::RightPaw | Act::BothPaws => {
+            let t = frame.anim_t.clamp(0.0, 1.0);
+            let fade = ((t * 5.0).min(1.0) * (1.0 - t).powf(0.85)).clamp(0.0, 1.0);
+            let alpha = (fade * 220.0) as u8;
+            if alpha >= 4 {
+                let rays: i32 = if frame.act == Act::BothPaws as u32 { 5 } else { 3 };
+                let spread = if rays == 5 { 2.3 } else { 1.4 };
+                let cx = 80.0;
+                let cy = 96.0;
+                let r0 = 10.0 + t * 10.0;
+                let r1 = r0 + 10.0 * (1.0 - t * 0.45);
+                for i in 0..rays {
+                    let frac = (i as f32) / ((rays - 1).max(1) as f32) - 0.5;
+                    let ang = -PI * 0.5 + frac * spread;
+                    out.push(Fx2dCmd::TapLine {
+                        ax: cx + ang.cos() * r0,
+                        ay: cy + ang.sin() * r0,
+                        bx: cx + ang.cos() * r1,
+                        by: cy + ang.sin() * r1,
+                        stroke_width: 2.2,
+                        rgba: [255, 255, 255, alpha],
                     });
                 }
             }

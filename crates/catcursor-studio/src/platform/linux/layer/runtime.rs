@@ -7,7 +7,7 @@ use super::LayerConfig;
 use super::super::evdev_input::EvdevSpy;
 use super::super::hyprland_ipc::CursorProvider;
 use super::super::kwin::KWinEvent;
-use catcursor_core::engine::{CatConfig, CatEngine, CatMouseInput, MonitorRect};
+use catcursor_core::engine::{CatConfig, CatEngine, CatMouseInput, EngineEvent, MonitorRect};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -72,8 +72,9 @@ pub(super) fn run_layer_overlay_loop(
         let _ = queue.dispatch_pending(&mut wl_state);
         wl_state.ensure_layer_surfaces(&qh);
 
-        // Sync exact multi-monitor topology from Hyprland IPC / wl_output
+        // Sync exact multi-monitor topology & native refresh rate from Hyprland IPC / wl_output
         let (mut vx0, mut vy0, mut vx1, mut vy1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        let mut max_hz: u32 = 60;
         monitors_buf.clear();
         for out in &mut wl_state.outputs {
             if let Some(g) = provider.monitor_geometry(&out.name) {
@@ -81,6 +82,7 @@ pub(super) fn run_layer_overlay_loop(
                 out.logical_y = g.y;
                 out.logical_w = g.w;
                 out.logical_h = g.h;
+                max_hz = max_hz.max(g.refresh_hz);
             }
             let (ox, oy, ow, oh) = out.logical_bounds();
             vx0 = vx0.min(ox);
@@ -97,6 +99,7 @@ pub(super) fn run_layer_overlay_loop(
                 ));
             }
         }
+        engine.set_max_fps(max_hz);
         if !monitors_buf.is_empty() {
             engine.set_monitors(&monitors_buf);
         } else if vx0 < vx1 && vy0 < vy1 {
@@ -183,8 +186,10 @@ pub(super) fn run_layer_overlay_loop(
         };
 
         let frame = engine.step(dt, input);
-        if frame.cue >= 0 {
-            let _ = events_tx.send(KWinEvent::SoundCue(frame.cue, frame.animal as i32));
+        for ev in engine.events() {
+            if let EngineEvent::SoundCue { act, animal, .. } = *ev {
+                let _ = events_tx.send(KWinEvent::SoundCue(act as i32, animal as i32));
+            }
         }
 
         let elapsed = start_time.elapsed().as_secs_f32();
@@ -213,8 +218,8 @@ pub(super) fn run_layer_overlay_loop(
 
         let _ = conn.flush();
 
-        // Adaptive frame pacing: 60 FPS active, 20 FPS idle/sleep
-        let target_fps = frame.want_fps.clamp(15, 60);
+        // Adaptive frame pacing: native refresh rate (up to 240Hz) active, throttled when idle/sleep
+        let target_fps = frame.want_fps.clamp(15, engine.max_fps());
         let budget = Duration::from_secs_f64(1.0 / (target_fps as f64));
         if let Some(rem) = budget.checked_sub(frame_start.elapsed()) {
             std::thread::sleep(rem);

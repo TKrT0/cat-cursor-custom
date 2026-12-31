@@ -18,6 +18,7 @@ pub struct MonitorGeom {
     pub w: i32,
     pub h: i32,
     pub scale: f64,
+    pub refresh_hz: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -230,6 +231,13 @@ fn parse_monitors_and_fullscreen(
                 .and_then(|v| v.as_f64())
                 .filter(|&s| s > 0.1)
                 .unwrap_or(1.0);
+            let refresh_hz = m
+                .get("refreshRate")
+                .and_then(|v| v.as_f64())
+                .filter(|&r| r >= 24.0 && r <= 480.0)
+                .map(|r| r.round() as u32)
+                .unwrap_or(60)
+                .clamp(30, 240);
             let transform = m.get("transform").and_then(|v| v.as_i64()).unwrap_or(0);
             let (eff_w, eff_h) = if matches!(transform, 1 | 3 | 5 | 7) {
                 (raw_h, raw_w)
@@ -252,7 +260,14 @@ fn parse_monitors_and_fullscreen(
             result.insert(
                 name.to_string(),
                 MonitorState {
-                    geom: MonitorGeom { x, y, w, h, scale },
+                    geom: MonitorGeom {
+                        x,
+                        y,
+                        w,
+                        h,
+                        scale,
+                        refresh_hz,
+                    },
                     fullscreen,
                 },
             );
@@ -333,8 +348,8 @@ mod tests {
     #[test]
     fn parses_monitors_and_fullscreen_state() {
         let monitors = r#"[
-            {"name":"DP-1","x":0,"y":0,"width":2560,"height":1440,"scale":1.25,"transform":0,"activeWorkspace":{"id":1}},
-            {"name":"HDMI-A-1","x":2048,"y":0,"width":1920,"height":1080,"scale":1.0,"transform":1,"activeWorkspace":{"id":2}}
+            {"name":"DP-1","x":0,"y":0,"width":2560,"height":1440,"scale":1.25,"refreshRate":144.0,"transform":0,"activeWorkspace":{"id":1}},
+            {"name":"HDMI-A-1","x":2048,"y":0,"width":1920,"height":1080,"scale":1.0,"refreshRate":60.0,"transform":1,"activeWorkspace":{"id":2}}
         ]"#;
         let clients = r#"[
             {"workspace":{"id":1},"fullscreen":2,"fullscreenClient":2},
@@ -344,6 +359,7 @@ mod tests {
         let dp1 = map.get("DP-1").expect("DP-1 present");
         assert_eq!(dp1.geom.w, 2048);
         assert_eq!(dp1.geom.h, 1152);
+        assert_eq!(dp1.geom.refresh_hz, 144);
         assert!(dp1.fullscreen);
 
         // Maximized (fullscreen == 1) should NOT hide the companion
