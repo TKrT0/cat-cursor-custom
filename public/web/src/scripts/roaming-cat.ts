@@ -720,6 +720,7 @@ export async function initRoamingCompanion(wasmUrl: string): Promise<void> {
     window.addEventListener(
       'pointermove',
       (e) => {
+        if (e.pointerType !== 'mouse') return;
         pointerPos.x = e.clientX;
         pointerPos.y = e.clientY;
       },

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://tkrt0.github.io/cat-cursor-custom/sitemap.xml

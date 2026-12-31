@@ -28,12 +28,12 @@ const shots = [
 ];
 ---
 
-<!-- Generous breathing buffer before full-screen dark Studio pin -->
-<div aria-hidden="true" class="h-[30vh] bg-paper"></div>
+<!-- Breathing buffer before full-screen dark Studio pin -->
+<div aria-hidden="true" class="h-[10svh] bg-paper sm:h-[30vh]"></div>
 
 <section
   id="studio"
-  class="flex min-h-[100dvh] items-center bg-ink py-10 text-paper sm:py-12"
+  class="flex min-h-[100svh] items-center bg-ink py-10 text-paper sm:py-12 lg:min-h-[100dvh]"
 >
   <div class="mx-auto w-full max-w-7xl px-5 sm:px-8">
     <div class="max-w-2xl" data-gsap-reveal>

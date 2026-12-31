@@ -1,0 +1,24 @@
+{
+  "name": "Cat Cursor Custom",
+  "short_name": "CATCC",
+  "description": "Native GPU-accelerated desktop cursor companion for Linux and Windows.",
+  "start_url": "/cat-cursor-custom/",
+  "scope": "/cat-cursor-custom/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "icons": [
+    {
+      "src": "/cat-cursor-custom/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/cat-cursor-custom/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

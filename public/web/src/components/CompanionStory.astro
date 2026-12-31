@@ -2,11 +2,11 @@
 ---
 
 <section id="companions" class="bg-paper">
-  <!-- Generous breathing buffer after Hero pin -->
-  <div aria-hidden="true" class="h-[30vh] border-t border-line bg-paper"></div>
+  <!-- Breathing buffer after Hero pin (tighter on Android mobile, generous on desktop) -->
+  <div aria-hidden="true" class="h-[10svh] border-t border-line bg-paper sm:h-[30vh]"></div>
 
   <!-- Pinned Chapter 2: Scroll-Stepped Features Walkthrough -->
-  <div id="companions-pin" class="flex min-h-[100dvh] items-center py-16 sm:py-20">
+  <div id="companions-pin" class="flex min-h-[100svh] items-center py-14 sm:py-20 lg:min-h-[100dvh]">
     <div class="mx-auto w-full max-w-7xl px-5 sm:px-8">
       <div class="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
         <div class="max-w-3xl" data-gsap-reveal>
@@ -143,11 +143,11 @@
     </div>
   </div>
 
-  <!-- Generous breathing transition buffer -->
-  <div aria-hidden="true" class="h-[30vh] bg-paper"></div>
+  <!-- Breathing transition buffer -->
+  <div aria-hidden="true" class="h-[10svh] bg-paper sm:h-[30vh]"></div>
 
   <!-- Pinned Chapter 3: Dramatic Center Drop on 3D Rug + Fullscreen Exaggerated Playground -->
-  <div id="yarn-stage" class="relative flex min-h-[100dvh] items-center border-t border-line bg-paper py-16 sm:py-24">
+  <div id="yarn-stage" class="relative flex min-h-[100svh] items-center border-t border-line bg-paper py-14 sm:py-24 lg:min-h-[100dvh]">
     <div class="mx-auto w-full max-w-7xl px-5 sm:px-8">
       <div class="grid items-center gap-12 lg:grid-cols-12">
         <!-- Left Open 3D Rug Arena (pet lands dead-center ON the rug!) -->
