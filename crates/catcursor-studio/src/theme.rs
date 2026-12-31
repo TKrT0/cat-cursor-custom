@@ -1,3 +1,4 @@
+use catcursor_core::style::{Animal, Power, Style};
 use gpui::{point, px, rgb, rgba, BoxShadow, Hsla, Rgba};
 
 pub const CURATED_COLORS: [&str; 24] = [
@@ -11,24 +12,17 @@ pub const CURATED_EMOJIS: [&str; 16] = [
     "👻", "👾", "⭐", "🔥", "⚡", "🌸", "🍕", "💎",
 ];
 
-/// Sora Ink Atelier palette tokens.
-/// Light (Paper & Sumi): crisp gallery light-table + mineral drawer + deep Sumi anchor rail + Vermilion accent.
-/// Dark (Obsidian): matte studio acetate + deep carbon drawer + luminous Cinnabar accent.
+/// Warm Charcoal & Sand (flat L0-L3 hierarchy, zero gradients) with optional
+/// contrast-clamped dynamic accent derived from the selected companion.
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 pub struct Theme {
     pub dark: bool,
-    pub bg_rail: Rgba,
-    pub bg_rail_hover: Rgba,
-    pub bg_rail_active: Rgba,
-    pub fg_rail: Rgba,
-    pub fg_rail_active: Rgba,
     pub bg_canvas: Rgba,
     pub bg_canvas_deep: Rgba,
     pub bg_chrome: Rgba,
     pub bg_inspector: Rgba,
-    pub bg_well: Rgba,
     pub bg_control: Rgba,
-    pub bg_seg_active: Rgba,
     pub bg_hover: Rgba,
     pub bg_dock: Rgba,
     pub bg_popover: Rgba,
@@ -41,8 +35,8 @@ pub struct Theme {
     pub accent: Rgba,
     pub accent_hover: Rgba,
     pub accent_soft: Rgba,
-    pub accent_soft_fg: Rgba,
     pub success: Rgba,
+    pub success_soft: Rgba,
     pub warning: Rgba,
     pub danger: Rgba,
     pub danger_soft: Rgba,
@@ -53,86 +47,108 @@ impl Theme {
         if dark {
             Self {
                 dark: true,
-                bg_rail: rgb(0x090B0E),
-                bg_rail_hover: rgb(0x141820),
-                bg_rail_active: rgb(0x202633),
-                fg_rail: rgb(0x8A94A6),
-                fg_rail_active: rgb(0xF4F6FA),
-                bg_canvas: rgb(0x0D0F13),
-                bg_canvas_deep: rgb(0x0A0C10),
-                bg_chrome: rgb(0x0D0F13),
-                bg_inspector: rgb(0x14171D),
-                bg_well: rgb(0x0F1218),
-                bg_control: rgb(0x1B1F28),
-                bg_seg_active: rgb(0x272E3B),
-                bg_hover: rgb(0x1C2029),
-                bg_dock: rgba(0x1B1F28F2),
-                bg_popover: rgb(0x1B1F28),
-                bg_scrim: rgba(0x07090DAA),
-                border_hairline: rgb(0x232833),
-                border_strong: rgb(0x374051),
-                text_primary: rgb(0xF3F5F8),
-                text_secondary: rgb(0xB4BDCB),
-                text_muted: rgb(0x8C96A8),
-                accent: if red { rgb(0xE24426) } else { rgb(0x38A3C7) },
-                accent_hover: if red { rgb(0xF05436) } else { rgb(0x54B7D8) },
-                accent_soft: if red { rgb(0x2D1816) } else { rgb(0x142730) },
-                accent_soft_fg: if red { rgb(0xFFA594) } else { rgb(0x8AD6EE) },
-                success: rgb(0x34D399),
+                bg_canvas: rgb(0x141311),
+                bg_canvas_deep: rgb(0x141311),
+                bg_chrome: rgb(0x1B1917),
+                bg_inspector: rgb(0x22201D),
+                bg_control: rgb(0x2C2925),
+                bg_hover: rgb(0x36322D),
+                bg_dock: rgb(0x1B1917),
+                bg_popover: rgb(0x22201D),
+                bg_scrim: rgba(0x0B0A0999),
+                border_hairline: rgb(0x34302B),
+                border_strong: rgb(0x47413A),
+                text_primary: rgb(0xF4F1EC),
+                text_secondary: rgb(0xADA69B),
+                text_muted: rgb(0x7D766C),
+                accent: if red { rgb(0xE85D75) } else { rgb(0xE06D44) },
+                accent_hover: if red { rgb(0xF2778C) } else { rgb(0xEC825B) },
+                accent_soft: if red { rgb(0x2E1A22) } else { rgb(0x2E1D17) },
+                success: rgb(0x4ADE80),
+                success_soft: rgb(0x15291C),
                 warning: rgb(0xF0B429),
-                danger: rgb(0xDC3838),
-                danger_soft: rgb(0x301417),
+                danger: rgb(0xEF4444),
+                danger_soft: rgb(0x2E1519),
             }
         } else {
             Self {
                 dark: false,
-                bg_rail: rgb(0x111318),
-                bg_rail_hover: rgb(0x1D212B),
-                bg_rail_active: rgb(0x272D3B),
-                fg_rail: rgb(0x9AA3B5),
-                fg_rail_active: rgb(0xF7F8FA),
-                bg_canvas: rgb(0xFFFFFF),
-                bg_canvas_deep: rgb(0xF8F9FB),
-                bg_chrome: rgb(0xFFFFFF),
-                bg_inspector: rgb(0xF4F5F7),
-                bg_well: rgb(0xE8EBF0),
-                bg_control: rgb(0xFFFFFF),
-                bg_seg_active: rgb(0xFFFFFF),
-                bg_hover: rgb(0xEBEEF2),
-                bg_dock: rgba(0xFFFFFFF2),
-                bg_popover: rgb(0xFFFFFF),
-                bg_scrim: rgba(0x11131866),
-                border_hairline: rgb(0xE0E4EC),
-                border_strong: rgb(0xC2C9D6),
-                text_primary: rgb(0x111318),
-                text_secondary: rgb(0x464F5E),
-                text_muted: rgb(0x5C6678),
-                accent: if red { rgb(0xD9381E) } else { rgb(0x145975) },
-                accent_hover: if red { rgb(0xBC2D16) } else { rgb(0x0F475E) },
-                accent_soft: if red { rgb(0xFDECE8) } else { rgb(0xE5F1F6) },
-                accent_soft_fg: if red { rgb(0x9E2410) } else { rgb(0x0F475E) },
-                success: rgb(0x137347),
+                bg_canvas: rgb(0xEFECE5),
+                bg_canvas_deep: rgb(0xEFECE5),
+                bg_chrome: rgb(0xE7E3DA),
+                bg_inspector: rgb(0xFAF9F5),
+                bg_control: rgb(0xEFECE4),
+                bg_hover: rgb(0xE4E0D6),
+                bg_dock: rgb(0xFAF9F5),
+                bg_popover: rgb(0xFAF9F5),
+                bg_scrim: rgba(0x14131155),
+                border_hairline: rgb(0xD6D1C6),
+                border_strong: rgb(0xBDB7AA),
+                text_primary: rgb(0x181614),
+                text_secondary: rgb(0x57524A),
+                text_muted: rgb(0x827B70),
+                accent: if red { rgb(0xC23A54) } else { rgb(0xC4532B) },
+                accent_hover: if red { rgb(0xA92D45) } else { rgb(0xA84320) },
+                accent_soft: if red { rgb(0xFCECEF) } else { rgb(0xFBECE6) },
+                success: rgb(0x15803D),
+                success_soft: rgb(0xE7F6ED),
                 warning: rgb(0xB45309),
-                danger: rgb(0xB91C1C),
-                danger_soft: rgb(0xFDECEC),
+                danger: rgb(0xDC2626),
+                danger_soft: rgb(0xFEECEC),
             }
         }
     }
 
+    /// Derive a contrast-clamped accent from the active companion style while
+    /// preserving the flat Warm Charcoal / Warm Paper surface hierarchy.
+    pub fn for_style(dark: bool, red: bool, style: &Style) -> Self {
+        let mut t = Self::of(dark, red);
+        let chosen_hex = if style.power != Power::None {
+            style.accent.as_str()
+        } else if style.animal == Animal::Picture {
+            style.outline.as_str()
+        } else {
+            let (fr, fg, fb) = parse_rgb(&style.fur);
+            let (_, fur_s, fur_l) = rgb_to_hsl(fr, fg, fb);
+            if fur_s >= 0.25 && (0.12..=0.88).contains(&fur_l) {
+                style.fur.as_str()
+            } else {
+                style.eye.as_str()
+            }
+        };
+
+        let (r, g, b) = parse_rgb(chosen_hex);
+        let (h, s, _) = rgb_to_hsl(r, g, b);
+        if s >= 0.12 {
+            let sat = s.clamp(0.48, 0.82);
+            if dark {
+                t.accent = hsl_to_rgba(h, sat, 0.62);
+                t.accent_hover = hsl_to_rgba(h, sat, 0.70);
+                t.accent_soft = hsl_to_rgba(h, sat.min(0.42), 0.16);
+            } else {
+                t.accent = hsl_to_rgba(h, sat, 0.40);
+                t.accent_hover = hsl_to_rgba(h, sat, 0.33);
+                t.accent_soft = hsl_to_rgba(h, sat.min(0.70), 0.93);
+            }
+        }
+        t
+    }
+
     pub fn tooltip_bg(self) -> Rgba {
         if self.dark {
-            rgb(0x232833)
+            rgb(0x222734)
         } else {
-            rgb(0x111318)
+            rgb(0x1C1F26)
         }
     }
 
     pub fn tooltip_fg(self) -> Rgba {
-        rgb(0xF3F5F8)
+        rgb(0xF2F4F8)
     }
 
+    #[allow(dead_code)]
     pub fn floating_shadow(self) -> Vec<BoxShadow> {
-        let alpha = if self.dark { 0.44 } else { 0.10 };
+        let alpha = if self.dark { 0.45 } else { 0.14 };
         vec![
             BoxShadow {
                 color: Hsla {
@@ -141,26 +157,26 @@ impl Theme {
                     l: 0.0,
                     a: alpha,
                 },
-                offset: point(px(0.0), px(8.0)),
-                blur_radius: px(24.0),
-                spread_radius: px(-2.0),
+                offset: point(px(0.0), px(10.0)),
+                blur_radius: px(28.0),
+                spread_radius: px(-4.0),
             },
             BoxShadow {
                 color: Hsla {
                     h: 0.0,
                     s: 0.0,
                     l: 0.0,
-                    a: alpha * 0.55,
+                    a: alpha * 0.5,
                 },
-                offset: point(px(0.0), px(1.0)),
-                blur_radius: px(3.0),
+                offset: point(px(0.0), px(2.0)),
+                blur_radius: px(6.0),
                 spread_radius: px(0.0),
             },
         ]
     }
 
     pub fn palette_shadow(self) -> Vec<BoxShadow> {
-        let alpha = if self.dark { 0.58 } else { 0.16 };
+        let alpha = if self.dark { 0.62 } else { 0.22 };
         vec![BoxShadow {
             color: Hsla {
                 h: 0.0,
@@ -168,9 +184,9 @@ impl Theme {
                 l: 0.0,
                 a: alpha,
             },
-            offset: point(px(0.0), px(16.0)),
-            blur_radius: px(40.0),
-            spread_radius: px(-4.0),
+            offset: point(px(0.0), px(18.0)),
+            blur_radius: px(48.0),
+            spread_radius: px(-6.0),
         }]
     }
 }
@@ -196,6 +212,13 @@ pub fn format_hex(r: u8, g: u8, b: u8) -> String {
 pub fn hex_to_rgba(hex: &str) -> Rgba {
     let (r, g, b) = parse_rgb(hex);
     rgb(((r as u32) << 16) | ((g as u32) << 8) | (b as u32))
+}
+
+#[allow(dead_code)]
+pub fn hex_to_hsla_alpha(hex: &str, alpha: f32) -> Hsla {
+    let mut c: Hsla = hex_to_rgba(hex).into();
+    c.a = alpha;
+    c
 }
 
 pub fn rgb_to_hsv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
@@ -252,6 +275,63 @@ pub fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (u8, u8, u8) {
 pub fn hsv_to_rgba(h: f32, s: f32, v: f32) -> Rgba {
     let (r, g, b) = hsv_to_rgb(h, s, v);
     rgb(((r as u32) << 16) | ((g as u32) << 8) | (b as u32))
+}
+
+pub fn rgb_to_hsl(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
+    let rf = r as f32 / 255.0;
+    let gf = g as f32 / 255.0;
+    let bf = b as f32 / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let l = (max + min) * 0.5;
+    let delta = max - min;
+
+    if delta < 1e-5 {
+        return (0.0, 0.0, l.clamp(0.0, 1.0));
+    }
+
+    let s = if l > 0.5 {
+        delta / (2.0 - max - min)
+    } else {
+        delta / (max + min)
+    };
+    let h = if (max - rf).abs() < 1e-5 {
+        60.0 * (((gf - bf) / delta).rem_euclid(6.0))
+    } else if (max - gf).abs() < 1e-5 {
+        60.0 * (((bf - rf) / delta) + 2.0)
+    } else {
+        60.0 * (((rf - gf) / delta) + 4.0)
+    };
+
+    (h.clamp(0.0, 360.0), s.clamp(0.0, 1.0), l.clamp(0.0, 1.0))
+}
+
+pub fn hsl_to_rgba(h: f32, s: f32, l: f32) -> Rgba {
+    let h = h.rem_euclid(360.0);
+    let s = s.clamp(0.0, 1.0);
+    let l = l.clamp(0.0, 1.0);
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    let m = l - c * 0.5;
+
+    let (rf, gf, bf) = if h < 60.0 {
+        (c, x, 0.0)
+    } else if h < 120.0 {
+        (x, c, 0.0)
+    } else if h < 180.0 {
+        (0.0, c, x)
+    } else if h < 240.0 {
+        (0.0, x, c)
+    } else if h < 300.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+
+    let r = ((rf + m) * 255.0).round().clamp(0.0, 255.0) as u32;
+    let g = ((gf + m) * 255.0).round().clamp(0.0, 255.0) as u32;
+    let b = ((bf + m) * 255.0).round().clamp(0.0, 255.0) as u32;
+    rgb((r << 16) | (g << 8) | b)
 }
 
 pub fn normalize_hex_input(raw: &str) -> Option<String> {

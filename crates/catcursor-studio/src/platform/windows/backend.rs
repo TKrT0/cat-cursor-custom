@@ -220,9 +220,13 @@ fn compute_overlay_rect(
     let cat_r = frame.quad_left + frame.quad_width + 8.0;
     let cat_b = frame.quad_top + frame.quad_height + 8.0;
 
-    let [min_x, min_y, max_x, max_y] = frame
+    let [min_x, min_y, max_x, mut max_y] = frame
         .expanded_dirty_rect(draw_dot.then_some((mouse_x as f32, mouse_y as f32)), None)
         .unwrap_or([cat_l as f32, cat_t as f32, cat_r as f32, cat_b as f32]);
+    // Extra bottom clearance when 2D FX (Meow, Sleep, Purr, Fall) are active so rolling paws never clip.
+    if matches!(frame.act, 5 | 11 | 12 | 14) {
+        max_y += 24.0 * frame.scale.max(0.6);
+    }
 
     let mut x0 = min_x.floor() as i32;
     let mut x1 = max_x.ceil() as i32;
@@ -255,6 +259,58 @@ pub fn drain_thread_quit_messages() {
     unsafe {
         let mut msg: MSG = std::mem::zeroed();
         while PeekMessageW(&mut msg, std::ptr::null_mut(), WM_QUIT, WM_QUIT, PM_REMOVE) != 0 {}
+    }
+}
+
+/// Applies the embedded Win32 application icon (resource ID 1, `cat-cursor.ico`) to the
+/// Studio window so the Windows 11 taskbar and Alt+Tab switcher display the new Cat Cursor logo.
+pub fn apply_window_icon() {
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsWindowVisible, LoadImageW, SendMessageW,
+        ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTSIZE, LR_SHARED, WM_SETICON,
+    };
+
+    unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> i32 {
+        let target_pid = lparam as u32;
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid == target_pid && IsWindowVisible(hwnd) != 0 {
+                // Never touch our layered overlay / yarn / IPC windows — only Studio's window!
+                let mut cls_buf = [0u16; 64];
+                let len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
+                let cls = String::from_utf16_lossy(&cls_buf[..len]);
+                if cls == "CatCursorOverlayWindow"
+                    || cls == "CatCursorYarnWindow"
+                    || cls == "CatCursorIPCWindow"
+                {
+                    return 1;
+                }
+                let hinst = GetModuleHandleW(std::ptr::null());
+                let big = LoadImageW(hinst, 1usize as *const u16, IMAGE_ICON, 32, 32, LR_SHARED);
+                let small = LoadImageW(
+                    hinst,
+                    1usize as *const u16,
+                    IMAGE_ICON,
+                    16,
+                    16,
+                    LR_SHARED | LR_DEFAULTSIZE,
+                );
+                if !big.is_null() {
+                    SendMessageW(hwnd, WM_SETICON, ICON_BIG as WPARAM, big as LPARAM);
+                }
+                if !small.is_null() {
+                    SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, small as LPARAM);
+                }
+            }
+        }
+        1
+    }
+
+    unsafe {
+        let pid = GetCurrentProcessId();
+        EnumWindows(Some(enum_cb), pid as LPARAM);
     }
 }
 
@@ -299,6 +355,22 @@ unsafe fn disable_dwm_transitions(hwnd: HWND) {
                     3,
                     &val as *const i32 as *const core::ffi::c_void,
                     std::mem::size_of::<i32>() as u32,
+                );
+                // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_DONOTROUND = 1
+                let no_round: u32 = 1;
+                let _ = set_attr(
+                    hwnd,
+                    33,
+                    &no_round as *const u32 as *const core::ffi::c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+                // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE
+                let no_border: u32 = 0xFFFF_FFFE;
+                let _ = set_attr(
+                    hwnd,
+                    34,
+                    &no_border as *const u32 as *const core::ffi::c_void,
+                    std::mem::size_of::<u32>() as u32,
                 );
             }
         }
@@ -487,8 +559,11 @@ unsafe extern "system" fn overlay_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    const WM_NCPAINT: u32 = 0x0085;
+    const WM_SETICON_MSG: u32 = 0x0080;
     match msg {
         WM_ERASEBKGND => 1,
+        WM_NCPAINT | WM_SETICON_MSG => 0,
         WM_PAINT => unsafe {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let _ = BeginPaint(hwnd, &mut ps);
@@ -1396,6 +1471,7 @@ impl OverlayGl {
             gl.viewport(0, 0, draw_w, draw_h);
             gl.enable(glow::SCISSOR_TEST);
             gl.scissor(0, 0, draw_w, draw_h);
+            gl.color_mask(true, true, true, true);
             gl.clear_color(0.0, 0.0, 0.0, 0.0);
             gl.clear(glow::COLOR_BUFFER_BIT);
             gl.enable(glow::BLEND);

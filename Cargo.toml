@@ -4,6 +4,10 @@ members = [
     "crates/catcursor-core",
     "crates/catcursor-studio",
 ]
+# Built standalone on Windows AFTER `cat-cursor.exe` exists (embeds it via include_bytes!).
+exclude = [
+    "crates/catcursor-installer",
+]
 
 [profile.release]
 opt-level = 3

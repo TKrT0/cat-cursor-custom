@@ -18,12 +18,20 @@ if (-not $env:GPUI_FXC_PATH) {
 Write-Host "==> 1/3 Running catcursor-core unit tests..."
 cargo test --release -p catcursor-core
 
-Write-Host "==> 2/3 Building Cat Cursor GPUI Studio & Native Win32 Overlay (release)..."
+Write-Host "==> 2/4 Building Cat Cursor GPUI Studio & Native Win32 Overlay (release)..."
 cargo build --release --workspace
+
+Write-Host "==> 3/4 Building standalone GPUI Setup executable (cat-cursor-setup.exe)..."
+cargo build --release --manifest-path "$Root\crates\catcursor-installer\Cargo.toml"
 
 New-Item -ItemType Directory -Force -Path "$Root\dist" | Out-Null
 
-Write-Host "==> 3/3 Creating Portable ZIP..."
+$SetupExe = "$Root\crates\catcursor-installer\target\release\cat-cursor-setup.exe"
+if (Test-Path $SetupExe) {
+    Copy-Item $SetupExe "$Root\dist\CatCursor-QuickSetup-x64.exe"
+}
+
+Write-Host "==> 4/4 Creating Portable ZIP..."
 $PortableDir = "$Root\dist\CatCursor-Portable-win-x64"
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $PortableDir
 New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
@@ -34,8 +42,13 @@ Compress-Archive -Force -Path "$PortableDir\*" -DestinationPath "$Root\dist\CatC
 
 $Iscc = Get-Command iscc -ErrorAction SilentlyContinue
 if (-not $Iscc) {
-    $Candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-    if (Test-Path $Candidate) { $Iscc = $Candidate }
+    $Candidates = @(
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+    )
+    foreach ($Candidate in $Candidates) {
+        if (Test-Path $Candidate) { $Iscc = $Candidate; break }
+    }
 }
 
 if ($Iscc) {

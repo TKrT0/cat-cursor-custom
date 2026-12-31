@@ -182,8 +182,8 @@ pub use linux::{handle_single_instance, PlatformBridge, TrayController};
 
 #[cfg(target_os = "windows")]
 pub use windows::{
-    drain_thread_quit_messages, handle_single_instance, init_dpi_awareness, PlatformBridge,
-    TrayController,
+    apply_window_icon, drain_thread_quit_messages, handle_single_instance, init_dpi_awareness,
+    PlatformBridge, TrayController,
 };
 
 #[cfg(target_os = "macos")]
