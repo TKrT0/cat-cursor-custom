@@ -96,8 +96,20 @@ pub fn handle_single_instance(background: bool, replace: bool, events_tx: Sender
             .await;
         let attempts = if replace { 30 } else { 1 };
         for i in 0..attempts {
-            if conn.request_name(APP_BUS).await.is_ok() {
-                return true;
+            if let Ok(reply) = conn
+                .request_name_with_flags(
+                    APP_BUS,
+                    zbus::fdo::RequestNameFlags::DoNotQueue.into(),
+                )
+                .await
+            {
+                if matches!(
+                    reply,
+                    zbus::fdo::RequestNameReply::PrimaryOwner
+                        | zbus::fdo::RequestNameReply::AlreadyOwner
+                ) {
+                    return true;
+                }
             }
             if i + 1 < attempts {
                 std::thread::sleep(std::time::Duration::from_millis(50));

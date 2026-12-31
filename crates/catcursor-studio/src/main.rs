@@ -34,31 +34,13 @@ enum MainLoopEvent {
 }
 
 fn open_studio_window(shared: Arc<Mutex<SharedAppState>>, cx: &mut App) {
-    let bounds = Bounds::centered(None, size(px(1120.0), px(740.0)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some("Cat Cursor".into()),
-            appears_transparent: true,
-            traffic_light_position: None,
-        }),
-        window_decorations: Some(WindowDecorations::Client),
-        window_min_size: Some(size(px(900.0), px(620.0))),
-        app_id: Some("cat-cursor".into()),
-        focus: true,
-        show: true,
-        is_resizable: true,
-        is_minimizable: true,
-        is_movable: true,
-        ..Default::default()
-    };
+    let options = ui::os::window_options(cx);
 
     let _ = cx.open_window(options, move |window, cx| {
         cx.new(|cx| CatStudioView::new(shared.clone(), window, cx))
     });
 
-    #[cfg(target_os = "windows")]
-    platform::apply_window_icon();
+    ui::os::after_open_window();
 }
 
 fn main() {
@@ -315,18 +297,12 @@ fn main() {
             Application::new()
                 .with_assets(StudioAssets)
                 .run(move |cx: &mut App| {
-                    cx.on_window_closed(|cx| {
-                        if cx.windows().is_empty() {
-                            cx.quit();
-                        }
-                    })
-                    .detach();
+                    ui::os::register_window_closed_handler(cx);
                     open_studio_window(shared_run, cx);
                     spawn_window_signal_pump(win_rx, cx);
                 });
 
-            #[cfg(target_os = "windows")]
-            platform::drain_thread_quit_messages();
+            ui::os::after_run_cleanup();
 
             if let Ok(mut g) = active_win_tx.lock() {
                 *g = None;

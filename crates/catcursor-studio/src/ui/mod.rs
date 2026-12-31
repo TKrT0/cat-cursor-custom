@@ -1,3 +1,19 @@
+#[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(target_os = "windows")]
+pub mod windows;
+
+#[cfg(target_os = "linux")]
+pub use linux as os;
+#[cfg(target_os = "macos")]
+pub use macos as os;
+#[cfg(target_os = "windows")]
+pub use windows as os;
+
+pub use os::spawn_window_signal_pump;
+
 use crate::avatar::{
     make_app_logo_image, make_gpui_avatar, make_gpui_avatar_gray, make_gpui_pattern_swatch,
 };
@@ -21,7 +37,6 @@ use gpui::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -280,7 +295,7 @@ impl Render for StudioTooltip {
     }
 }
 
-fn make_tooltip(
+pub(super) fn make_tooltip(
     text: impl Into<String>,
     t: Theme,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
@@ -303,7 +318,7 @@ fn make_tooltip(
     }
 }
 
-fn icon(path: &'static str, size_px: f32, color: Rgba) -> impl IntoElement {
+pub(super) fn icon(path: &'static str, size_px: f32, color: Rgba) -> impl IntoElement {
     svg()
         .path(path)
         .size(px(size_px))
@@ -501,7 +516,7 @@ struct StudioStrings {
 }
 
 impl StudioStrings {
-    fn from_lang(l: &Lang, lang_pref: &str) -> Self {
+    fn from_lang(l: &Lang, lang_pref: &str, debug_state: &str) -> Self {
         Self {
             state_on: l.tr("state.on", "On"),
             state_off: l.tr("state.off", "Off"),
@@ -658,23 +673,7 @@ impl StudioStrings {
                 "下载",
             ),
             update_dismiss: l.ui("Dismiss", "Ocultar", "Masquer", "閉じる", "忽略"),
-            kwin_connected: if cfg!(target_os = "windows") {
-                l.ui(
-                    "Overlay active",
-                    "Overlay activo",
-                    "Overlay actif",
-                    "オーバーレイ有効",
-                    "悬浮层已启用",
-                )
-            } else {
-                l.ui(
-                    "KWin active",
-                    "KWin activo",
-                    "KWin actif",
-                    "KWin 有効",
-                    "KWin 已连接",
-                )
-            },
+            kwin_connected: os::backend_connected_label(l, debug_state),
             kwin_offline: l.ui(
                 "KWin offline",
                 "KWin desconectado",
@@ -1399,7 +1398,7 @@ impl CatStudioView {
             if key == "enter" {
                 let strings = {
                     let st = self.shared.lock().unwrap();
-                    StudioStrings::from_lang(&st.lang, &st.settings.language)
+                    StudioStrings::from_lang(&st.lang, &st.settings.language, &st.kwin_debug)
                 };
                 let entries = self.build_palette_entries(&strings);
                 if !entries.is_empty() {
@@ -1860,130 +1859,12 @@ impl CatStudioView {
     }
 
     fn render_resize_edges(&self, is_maximized: bool) -> impl IntoElement {
-        #[cfg(target_os = "windows")]
-        {
-            let _ = is_maximized;
-            return div();
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            if is_maximized {
-                return div();
-            }
-            let edge = px(5.0);
-            let corner = px(11.0);
-            div()
-                .absolute()
-                .inset_0()
-                .child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(corner)
-                        .bottom(corner)
-                        .w(edge)
-                        .cursor(CursorStyle::ResizeLeftRight)
-                        .on_mouse_down(MouseButton::Left, |_, w, _| {
-                            w.start_window_resize(ResizeEdge::Left)
-                        }),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .right_0()
-                        .top(corner)
-                        .bottom(corner)
-                        .w(edge)
-                        .cursor(CursorStyle::ResizeLeftRight)
-                        .on_mouse_down(MouseButton::Left, |_, w, _| {
-                            w.start_window_resize(ResizeEdge::Right)
-                        }),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left(corner)
-                        .right(corner)
-                        .h(edge)
-                        .cursor(CursorStyle::ResizeUpDown)
-                        .on_mouse_down(MouseButton::Left, |_, w, _| {
-                            w.start_window_resize(ResizeEdge::Top)
-                        }),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .left(corner)
-                        .right(corner)
-                        .h(edge)
-                        .cursor(CursorStyle::ResizeUpDown)
-                        .on_mouse_down(MouseButton::Left, |_, w, _| {
-                            w.start_window_resize(ResizeEdge::Bottom)
-                        }),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size(corner)
-                        .cursor(CursorStyle::ResizeUpLeftDownRight)
-                        .on_mouse_down(MouseButton::Left, |_, w, _| {
-                            w.start_window_resize(ResizeEdge::TopLeft)
-                        }),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .size(corner)
-                        .cursor(CursorStyle::ResizeUpRightDownLeft)
-                        .on_mouse_down(MouseButton::Left, |_, w, _| {
-                            w.start_window_resize(ResizeEdge::TopRight)
-                        }),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .left_0()
-                        .size(corner)
-                        .cursor(CursorStyle::ResizeUpRightDownLeft)
-                        .on_mouse_down(MouseButton::Left, |_, w, _| {
-                            w.start_window_resize(ResizeEdge::BottomLeft)
-                        }),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .right_0()
-                        .size(corner)
-                        .cursor(CursorStyle::ResizeUpLeftDownRight)
-                        .on_mouse_down(MouseButton::Left, |_, w, _| {
-                            w.start_window_resize(ResizeEdge::BottomRight)
-                        }),
-                )
-        }
+        os::render_resize_edges(is_maximized)
     }
 
     fn render_drag_spacer(is_maximized: bool) -> Div {
         let top_gap = if is_maximized { px(0.0) } else { px(6.0) };
-        let inner = div()
-            .flex_1()
-            .h_full()
-            .window_control_area(WindowControlArea::Drag);
-        #[cfg(not(target_os = "windows"))]
-        let inner = inner.on_mouse_down(MouseButton::Left, |ev, window, _| {
-            if ev.click_count >= 2 {
-                window.zoom_window();
-            } else {
-                window.start_window_move();
-            }
-        });
+        let inner = os::configure_drag_area(div().flex_1().h_full());
         div()
             .flex_1()
             .min_w(px(16.0))
@@ -2020,7 +1901,7 @@ impl Render for CatStudioView {
             let is_b = st.is_builtin(&cur.id);
             let cur_disp = st.style_display_name(&cur);
             let says = st.current_says();
-            let strings = StudioStrings::from_lang(&st.lang, &st.settings.language);
+            let strings = StudioStrings::from_lang(&st.lang, &st.settings.language, &st.kwin_debug);
             let upd = st.visible_update();
 
             let mut gal = Vec::new();
@@ -2104,7 +1985,8 @@ impl Render for CatStudioView {
             .bg(t.bg_chrome)
             .border_b_1()
             .border_color(t.border_hairline)
-            .px(px(16.0))
+            .pl(os::titlebar_left_inset())
+            .pr(px(16.0))
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -2169,12 +2051,8 @@ impl Render for CatStudioView {
             )
             // Draggable app title (leaves 6px top clearance when unmaximized for Windows HTTOP resize)
             .child({
-                let brand_drag = div()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .window_control_area(WindowControlArea::Drag)
-                    .child(
+                let brand_drag = os::configure_drag_area(
+                    div().h_full().flex().items_center().child(
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -2182,15 +2060,8 @@ impl Render for CatStudioView {
                             .whitespace_nowrap()
                             .flex_shrink_0()
                             .child("Cat Cursor"),
-                    );
-                #[cfg(not(target_os = "windows"))]
-                let brand_drag = brand_drag.on_mouse_down(MouseButton::Left, |ev, window, _| {
-                    if ev.click_count >= 2 {
-                        window.zoom_window();
-                    } else {
-                        window.start_window_move();
-                    }
-                });
+                    ),
+                );
                 div()
                     .h_full()
                     .pt(if is_maximized { px(0.0) } else { px(6.0) })
@@ -2321,91 +2192,14 @@ impl Render for CatStudioView {
                             .child(s.lang_pill.clone()),
                     ),
             )
-            .child(
-                div()
-                    .w(px(1.0))
-                    .h(px(16.0))
-                    .bg(t.border_hairline)
-                    .flex_shrink_0(),
-            )
-            // CSD Window Controls (strictly 32x32px)
-            .child({
-                let btn = div()
-                    .id("wc-min")
-                    .size(px(32.0))
-                    .rounded(px(6.0))
-                    .border_1()
-                    .border_color(rgba(0))
-                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_hairline))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .child(icon("icons/minimize.svg", 12.0, t.text_secondary));
-                #[cfg(target_os = "windows")]
-                let btn = btn.window_control_area(WindowControlArea::Min);
-                #[cfg(not(target_os = "windows"))]
-                let btn = btn
-                    .tooltip(make_tooltip(s.minimize_tip.clone(), t))
-                    .on_click(|_, window, _| window.minimize_window());
-                btn
-            })
-            .child({
-                let btn = div()
-                    .id("wc-max")
-                    .size(px(32.0))
-                    .rounded(px(6.0))
-                    .border_1()
-                    .border_color(rgba(0))
-                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_hairline))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .child(icon(
-                        if is_maximized {
-                            "icons/restore.svg"
-                        } else {
-                            "icons/maximize.svg"
-                        },
-                        11.0,
-                        t.text_secondary,
-                    ));
-                // On Windows, GPUI's `window.zoom_window()` only calls SW_MAXIMIZE and never
-                // restores; `WindowControlArea::Max` (HTMAXBUTTON) natively toggles maximize <->
-                // windowed AND enables Windows 11 Snap Layouts on hover!
-                #[cfg(target_os = "windows")]
-                let btn = btn.window_control_area(WindowControlArea::Max);
-                #[cfg(not(target_os = "windows"))]
-                let btn = btn
-                    .tooltip(make_tooltip(s.maximize_tip.clone(), t))
-                    .on_click(|_, window, _| window.zoom_window());
-                btn
-            })
-            .child(
-                div()
-                    .id("wc-close")
-                    .size(px(32.0))
-                    .rounded(px(6.0))
-                    .border_1()
-                    .border_color(rgba(0))
-                    .hover(move |st| st.bg(t.danger).border_color(t.danger))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .tooltip(make_tooltip(s.close_tip.clone(), t))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.commit_text_edit(cx);
-                        this.shared.lock().unwrap().save();
-                        window.remove_window();
-                        cx.quit();
-                    }))
-                    .child(icon("icons/close.svg", 12.0, t.text_primary)),
-            );
+            .child(os::render_window_controls(
+                is_maximized,
+                t,
+                s.minimize_tip.clone(),
+                s.maximize_tip.clone(),
+                s.close_tip.clone(),
+                cx,
+            ));
 
         // =====================================================================
         // BENTO TILE 1 (LEFT): FLAT STAGE CARD (ZERO GRADIENTS, ZERO SHADOW PILL)
@@ -3641,22 +3435,16 @@ impl Render for CatStudioView {
                         cx.notify();
                     } else {
                         this.shared.lock().unwrap().save();
-                        window.remove_window();
-                        cx.quit();
+                        os::close_window(window, cx);
                     }
                 } else if ctrl && key.eq_ignore_ascii_case("w") {
                     this.shared.lock().unwrap().save();
-                    window.remove_window();
-                    cx.quit();
+                    os::close_window(window, cx);
                 }
             }))
             .relative()
             .size_full()
-            .rounded(if cfg!(target_os = "windows") || is_maximized {
-                px(0.0)
-            } else {
-                px(11.0)
-            })
+            .rounded(os::window_corner_radius(is_maximized))
             .bg(t.bg_canvas)
             .when(!is_maximized, |d| {
                 d.border_1().border_color(t.border_strong)
@@ -5244,43 +5032,4 @@ pub enum WindowSignal {
     Focus,
     Close,
     Quit,
-}
-
-pub fn spawn_window_signal_pump(rx: Receiver<WindowSignal>, cx: &mut App) {
-    cx.spawn(async move |cx| loop {
-        cx.background_executor()
-            .timer(Duration::from_millis(50))
-            .await;
-        let mut focus = false;
-        let mut close = false;
-        let mut quit = false;
-        while let Ok(sig) = rx.try_recv() {
-            match sig {
-                WindowSignal::Focus => focus = true,
-                WindowSignal::Close => close = true,
-                WindowSignal::Quit => quit = true,
-            }
-        }
-        if quit || close {
-            let _ = cx.update(|app| {
-                for win in app.windows() {
-                    let _ = win.update(app, |_, window, _| {
-                        window.remove_window();
-                    });
-                }
-                app.quit();
-            });
-            break;
-        }
-        if focus {
-            let _ = cx.update(|app| {
-                if let Some(win) = app.windows().first().copied() {
-                    let _ = win.update(app, |_, window, _| {
-                        window.activate_window();
-                    });
-                }
-            });
-        }
-    })
-    .detach();
 }
