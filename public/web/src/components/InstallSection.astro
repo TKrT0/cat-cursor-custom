@@ -1,0 +1,317 @@
+---
+const releasesLatest = 'https://github.com/TKrT0/cat-cursor-custom/releases/latest';
+
+const platforms = [
+  {
+    id: 'windows',
+    label: 'Windows 10 / 11',
+    meta: 'One-click installer · Portable ZIP',
+    summary: 'Installs for your account with no admin prompt, optional startup with Windows, and clean cursor restore on uninstall.',
+    command: 'CatCursor-Setup-x64.exe (or CatCursor-Portable-win-x64.zip)',
+    ctaLabel: 'Download for Windows',
+    ctaHref: releasesLatest,
+    isDownload: true,
+  },
+  {
+    id: 'hyprland',
+    label: 'Hyprland / wlroots',
+    meta: 'Standalone Linux build',
+    summary: 'Runs directly on Hyprland and wlroots desktops with no extra KDE libraries needed.',
+    command: 'git clone https://github.com/TKrT0/cat-cursor-custom.git && cd cat-cursor-custom && ./build.sh --wlroots && ./target/release/cat-cursor --background',
+    isDownload: false,
+  },
+  {
+    id: 'kde',
+    label: 'KDE Plasma 6',
+    meta: 'Plasma 6 desktop effect',
+    summary: 'Builds and installs the Plasma 6 companion alongside Atelier Studio in one step.',
+    command: 'git clone https://github.com/TKrT0/cat-cursor-custom.git && cd cat-cursor-custom && ./build.sh --install && cat-cursor',
+    isDownload: false,
+  },
+  {
+    id: 'arch',
+    label: 'Arch / CachyOS',
+    meta: 'Arch package',
+    summary: 'Install cleanly through the included Arch package script.',
+    command: 'git clone https://github.com/TKrT0/cat-cursor-custom.git && cd cat-cursor-custom/packaging/linux && makepkg -si && cat-cursor',
+    isDownload: false,
+  },
+];
+
+// Long winding S-arc paw trail points (14 unhurried curved steps!)
+const curvedPaws = [
+  { x: 50, y: 3, rot: 164 },
+  { x: 61, y: 10, rot: 152 },
+  { x: 71, y: 17, rot: 160 },
+  { x: 75, y: 25, rot: 184 },
+  { x: 68, y: 33, rot: 204 },
+  { x: 56, y: 40, rot: 214 },
+  { x: 42, y: 47, rot: 212 },
+  { x: 30, y: 55, rot: 196 },
+  { x: 25, y: 63, rot: 174 },
+  { x: 31, y: 71, rot: 150 },
+  { x: 42, y: 78, rot: 146 },
+  { x: 54, y: 85, rot: 156 },
+  { x: 58, y: 92, rot: 176 },
+  { x: 52, y: 98, rot: 184 },
+];
+---
+
+<!-- Generous margins & tall curved circular paw-print runway where the pet hops message-by-message down to the laptop -->
+<div class="bg-paper pt-40 pb-36 sm:pt-56 sm:pb-48">
+  <div
+    id="install-paw-trail"
+    class="relative mx-auto h-[180vh] min-h-[1120px] w-full max-w-5xl px-8 sm:px-14"
+  >
+    <svg
+      viewBox="0 0 400 760"
+      fill="none"
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-0 h-full w-full text-line"
+      preserveAspectRatio="none"
+    >
+      <path
+        d="M200 18 C325 120, 330 240, 200 330 C70 420, 80 570, 212 740"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-dasharray="6 12"
+        stroke-linecap="round"
+      />
+    </svg>
+
+    <!-- 3 Warm Pet & Project Milestone Messages: the pet hops from Note 1 -> Note 2 -> Note 3 -> Laptop! -->
+    <div
+      data-trail-note="0"
+      class="absolute top-[15%] left-[4%] z-10 max-w-[235px] rounded-2xl border-2 border-ink bg-paper px-4 py-3 opacity-0 shadow-[0_18px_36px_-26px_rgba(10,10,10,0.32)] sm:left-[7%] sm:max-w-[260px]"
+    >
+      <span data-trail-hop="0" aria-hidden="true" class="pointer-events-none absolute -top-8 left-1/2 h-3 w-3 -translate-x-1/2"></span>
+      <p class="small-copy font-extrabold text-ink">
+        Curls up for a nap, stretches, and purrs right beside your open windows.
+      </p>
+    </div>
+
+    <div
+      data-trail-note="1"
+      class="absolute top-[46%] right-[4%] z-10 max-w-[235px] rounded-2xl border-2 border-ink bg-paper px-4 py-3 opacity-0 shadow-[0_18px_36px_-26px_rgba(10,10,10,0.32)] sm:right-[7%] sm:max-w-[265px]"
+    >
+      <span data-trail-hop="1" aria-hidden="true" class="pointer-events-none absolute -top-8 left-1/2 h-3 w-3 -translate-x-1/2"></span>
+      <p class="small-copy font-extrabold text-ink">
+        Polite when you focus: steps aside the moment a game or movie goes fullscreen.
+      </p>
+    </div>
+
+    <div
+      data-trail-note="2"
+      class="absolute top-[76%] left-[5%] z-10 max-w-[240px] rounded-2xl border-2 border-ink bg-paper px-4 py-3 opacity-0 shadow-[0_18px_36px_-26px_rgba(10,10,10,0.32)] sm:left-[9%] sm:max-w-[265px]"
+    >
+      <span data-trail-hop="2" aria-hidden="true" class="pointer-events-none absolute -top-8 left-1/2 h-3 w-3 -translate-x-1/2"></span>
+      <p class="small-copy font-extrabold text-ink">
+        27 playful companions with real powers, ready to pick their favorite spot on your desk.
+      </p>
+    </div>
+
+    <!-- Decorative trail sparks along the arc (outer positions, inner animates cleanly) -->
+    <span
+      aria-hidden="true"
+      class="pointer-events-none absolute top-[28%] left-[27%]"
+    >
+      <span data-install-paw-inner data-paw-y="28" class="block h-3 w-3 rotate-45 bg-ink/40 opacity-0"></span>
+    </span>
+    <span
+      aria-hidden="true"
+      class="pointer-events-none absolute top-[60%] right-[25%]"
+    >
+      <span data-install-paw-inner data-paw-y="60" class="block h-3.5 w-3.5 rounded-full bg-oval/75 opacity-0"></span>
+    </span>
+    <span
+      aria-hidden="true"
+      class="pointer-events-none absolute top-[88%] right-[29%]"
+    >
+      <span data-install-paw-inner data-paw-y="88" class="block h-2.5 w-2.5 rotate-45 bg-ink/45 opacity-0"></span>
+    </span>
+
+    {curvedPaws.map((pt, idx) => (
+      <span
+        aria-hidden="true"
+        data-install-paw-pos={String(idx)}
+        class="pointer-events-none absolute"
+        style={`left: ${pt.x}%; top: ${pt.y}%; transform: translate(-50%, -50%) rotate(${pt.rot}deg);`}
+      >
+        <svg
+          data-install-paw-inner
+          data-paw-y={String(pt.y)}
+          width="26"
+          height="26"
+          viewBox="0 0 36 36"
+          fill="currentColor"
+          class="block text-ink/80 opacity-0"
+        >
+          <ellipse cx="18" cy="23.5" rx="7" ry="5.5" />
+          <circle cx="9.5" cy="14.5" r="2.8" />
+          <circle cx="15" cy="10.5" r="2.9" />
+          <circle cx="21" cy="10.5" r="2.9" />
+          <circle cx="26.5" cy="14.5" r="2.8" />
+        </svg>
+      </span>
+    ))}
+  </div>
+</div>
+
+<!-- Pinned Chapter 5: Starts clean -> Pet drops onto minimal laptop -> Opens OS card with auto-detected Recommended badge -->
+<section id="install" class="flex min-h-[100dvh] items-center bg-paper py-16 sm:py-20">
+  <div class="mx-auto w-full max-w-5xl px-5 sm:px-8">
+    <div class="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+      <div class="max-w-xl" data-gsap-reveal>
+        <h2
+          class="font-extrabold tracking-tight text-ink"
+          style="font-size: clamp(2.25rem, 4.6vw, 3.7rem); line-height: 1.02; letter-spacing: -0.035em;"
+        >
+          Ready in under a minute
+        </h2>
+        <p class="body-copy mt-3 text-muted">
+          Choose your system below. Built-in update alerts keep you on the latest release.
+        </p>
+      </div>
+
+      <!-- Minimal Laptop silhouette where the pet drops in to reveal the OS installer -->
+      <div class="relative flex flex-col items-center self-center sm:self-end">
+        <div
+          id="slot-install"
+          aria-hidden="true"
+          class="-mb-10 h-[135px] w-[220px]"
+        ></div>
+        <div
+          id="install-laptop-stage"
+          aria-hidden="true"
+          class="mb-2 flex flex-col items-center opacity-0"
+        >
+          <div class="flex h-12 w-20 items-center justify-center rounded-t-lg border-2 border-ink bg-surface">
+            <span class="h-2.5 w-2.5 rounded-full bg-oval"></span>
+          </div>
+          <div class="h-2 w-26 rounded-b-md border-2 border-t-0 border-ink bg-ink"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Decorated Monochrome OS Install Panel (clean card reveal + smooth OS switch animation) -->
+    <div
+      id="install-panel-box"
+      class="rounded-2xl border-2 border-ink bg-paper p-6 shadow-[0_24px_56px_-40px_rgba(10,10,10,0.28)] sm:p-9"
+    >
+      <div role="tablist" aria-label="Operating system install options" class="segmented-control">
+        {platforms.map((platform, idx) => (
+          <button
+            type="button"
+            role="tab"
+            id={`install-tab-${platform.id}`}
+            aria-controls={`install-panel-${platform.id}`}
+            aria-selected={idx === 0 ? 'true' : 'false'}
+            data-install-tab={platform.id}
+            class="segmented-tab"
+          >
+            {platform.id === 'windows' && (
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <rect x="1" y="1" width="6.2" height="6.2" />
+                <rect x="8.8" y="1" width="6.2" height="6.2" />
+                <rect x="1" y="8.8" width="6.2" height="6.2" />
+                <rect x="8.8" y="8.8" width="6.2" height="6.2" />
+              </svg>
+            )}
+            {platform.id === 'hyprland' && (
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M2 12L6 4L10 12L14 4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            )}
+            {platform.id === 'kde' && (
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <circle cx="8" cy="8" r="5.5" />
+                <path d="M6.5 5.5V10.5M6.5 8L10 5.5M7.5 7.4L10.2 10.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            )}
+            {platform.id === 'arch' && (
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M8 2L13.5 13.5L10.2 11.8C9.2 11.3 6.8 11.3 5.8 11.8L2.5 13.5L8 2Z" stroke-linejoin="round" />
+              </svg>
+            )}
+            <span>{platform.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div class="mt-7">
+        {platforms.map((platform, idx) => (
+          <div
+            id={`install-panel-${platform.id}`}
+            role="tabpanel"
+            aria-labelledby={`install-tab-${platform.id}`}
+            data-install-panel={platform.id}
+            hidden={idx !== 0}
+            class="space-y-5"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <p class="font-extrabold text-ink">{platform.label}</p>
+                <span
+                  data-recommended-tag={platform.id}
+                  hidden
+                  class="rounded-full bg-oval px-2.5 py-0.5 text-xs font-bold text-paper"
+                >
+                  Recommended for your OS
+                </span>
+              </div>
+              <p class="small-copy font-semibold text-muted">{platform.meta}</p>
+            </div>
+
+            <p class="body-copy text-muted">{platform.summary}</p>
+
+            {platform.isDownload ? (
+              <div class="flex flex-wrap items-center gap-4 pt-1">
+                <a
+                  href={platform.ctaHref}
+                  data-install-action
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn-primary"
+                >
+                  {platform.ctaLabel}
+                </a>
+                <span class="small-copy text-muted">
+                  Windows 10 / 11 (x64)
+                </span>
+              </div>
+            ) : (
+              <div class="rounded-xl border border-ink/20 bg-surface p-4">
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <code class="block overflow-x-auto text-sm text-ink break-all sm:break-normal">
+                    {platform.command}
+                  </code>
+                  <button
+                    type="button"
+                    data-install-action
+                    data-copy-cmd={platform.command}
+                    class="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-lg border border-ink bg-ink px-4 text-sm font-semibold text-paper transition-[background-color,color] duration-150 hover:bg-paper hover:text-ink"
+                  >
+                    Copy command
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        <p class="small-copy text-muted">
+          macOS support is currently in progress.
+        </p>
+        <p
+          id="install-thanks-msg"
+          aria-live="polite"
+          class="small-copy font-extrabold text-oval opacity-0 transition-opacity duration-200"
+        >
+          Thank you for adopting a companion!
+        </p>
+      </div>
+    </div>
+  </div>
+</section>

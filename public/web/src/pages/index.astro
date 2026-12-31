@@ -1,0 +1,152 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Header from '../components/Header.astro';
+import Hero from '../components/Hero.astro';
+import CompanionStory from '../components/CompanionStory.astro';
+import StudioShowcase from '../components/StudioShowcase.astro';
+import InstallSection from '../components/InstallSection.astro';
+import CreditsSection from '../components/CreditsSection.astro';
+import Footer from '../components/Footer.astro';
+
+const base = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const wasmUrl = `${base}wasm/catcursor_wasm.wasm`;
+---
+
+<BaseLayout>
+  <Header />
+
+  <div class="relative">
+    <!-- Fixed viewport-anchored WebGL2 SDF companion: canvas is pointer-events-none so it NEVER blocks UI/Yarn! -->
+    <div
+      id="roaming-cat-host"
+      class="pointer-events-none fixed top-0 left-0 z-30 -translate-x-1/2 -translate-y-1/2 will-change-transform"
+    >
+      <canvas
+        id="roaming-cat-canvas"
+        width="840"
+        height="770"
+        class="pointer-events-none h-[310px] w-[338px] sm:h-[510px] sm:w-[556px]"
+      ></canvas>
+      <!-- Compact centered hitbox strictly over the companion's body -->
+      <button
+        type="button"
+        id="roaming-cat-hitbox"
+        aria-label="Pet the live companion to wake it or trigger a reaction"
+        class="pointer-events-auto absolute top-1/2 left-1/2 h-32 w-32 -translate-x-1/2 -translate-y-1/2 rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-ink sm:h-36 sm:w-36"
+      ></button>
+    </div>
+
+    <!-- Global Full-Screen FX layer for Zoomies sparks & Super Bounce rings -->
+    <div
+      id="global-fx-layer"
+      aria-hidden="true"
+      class="pointer-events-none fixed inset-0 z-40 overflow-hidden"
+    ></div>
+
+    <!-- Clean flat cel-shaded Draggable Ball (z-50) + exact ground-contact cel shadow -->
+    <div
+      id="global-yarn-shadow"
+      aria-hidden="true"
+      class="pointer-events-none fixed top-0 left-0 z-[49] h-2.5 w-11 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink/25 opacity-0"
+    ></div>
+    <button
+      type="button"
+      id="global-yarn-ball"
+      aria-label="Drag, fling, or click the cel-shaded ball"
+      class="yarn-ball-cel pointer-events-auto fixed top-0 left-0 z-50 h-14 w-14 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-0"
+    ></button>
+
+    <!-- Minimal monochrome chapter progress rail -->
+    <nav
+      aria-label="Page chapters"
+      class="fixed top-1/2 right-5 z-40 hidden -translate-y-1/2 flex-col items-center gap-2.5 lg:flex"
+    >
+      <a href="#top" data-chapter-dot="hero" aria-label="Hero" aria-current="true" class="chapter-dot"></a>
+      <a href="#companions" data-chapter-dot="features" aria-label="Features" class="chapter-dot"></a>
+      <a href="#studio" data-chapter-dot="studio" aria-label="Studio" class="chapter-dot"></a>
+      <a href="#install" data-chapter-dot="install" aria-label="Install" class="chapter-dot"></a>
+      <a href="#open-source" data-chapter-dot="credits" aria-label="Open Source" class="chapter-dot"></a>
+    </nav>
+
+    <main data-wasm-url={wasmUrl}>
+      <Hero />
+      <CompanionStory />
+      <StudioShowcase />
+      <InstallSection />
+      <CreditsSection />
+    </main>
+    <Footer />
+  </div>
+</BaseLayout>
+
+<script>
+  import gsap from 'gsap';
+  import { initRoamingCompanion } from '../scripts/roaming-cat';
+
+  function initStaticControls(): void {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const installTabs = document.querySelectorAll<HTMLButtonElement>('[data-install-tab]');
+    const installPanels = document.querySelectorAll<HTMLElement>('[data-install-panel]');
+    const recommendedTags = document.querySelectorAll<HTMLElement>('[data-recommended-tag]');
+
+    const activatePlatform = (targetId: string, animate = true) => {
+      installTabs.forEach((t) => {
+        t.setAttribute('aria-selected', t.dataset.installTab === targetId ? 'true' : 'false');
+      });
+      installPanels.forEach((p) => {
+        const isMatch = p.dataset.installPanel === targetId;
+        p.hidden = !isMatch;
+        if (isMatch && animate && !reducedMotion) {
+          gsap.fromTo(
+            p,
+            { opacity: 0, x: 20, scale: 0.985 },
+            { opacity: 1, x: 0, scale: 1, duration: 0.34, ease: 'power3.out', clearProps: 'opacity,transform' },
+          );
+        }
+      });
+    };
+
+    installTabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        if (tab.dataset.installTab) activatePlatform(tab.dataset.installTab, true);
+      });
+    });
+
+    // Auto-detect primary OS and highlight Recommended badge
+    const isLinux = /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
+    const detectedId = isLinux ? 'hyprland' : 'windows';
+    recommendedTags.forEach((tag) => {
+      tag.hidden = tag.dataset.recommendedTag !== detectedId;
+    });
+    activatePlatform(detectedId, false);
+
+    // Copy command buttons
+    const copyButtons = document.querySelectorAll<HTMLButtonElement>('[data-copy-cmd]');
+    copyButtons.forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cmd = btn.dataset.copyCmd;
+        if (!cmd) return;
+        try {
+          await navigator.clipboard.writeText(cmd);
+          btn.textContent = 'Copied';
+          window.setTimeout(() => {
+            btn.textContent = 'Copy command';
+          }, 1800);
+        } catch {
+          btn.textContent = 'Copy failed';
+          window.setTimeout(() => {
+            btn.textContent = 'Copy command';
+          }, 1800);
+        }
+      });
+    });
+  }
+
+  const mainEl = document.querySelector<HTMLElement>('main[data-wasm-url]');
+  const wasmUrl = mainEl?.dataset.wasmUrl ?? '/cat-cursor-custom/wasm/catcursor_wasm.wasm';
+
+  initStaticControls();
+  void initRoamingCompanion(wasmUrl);
+</script>

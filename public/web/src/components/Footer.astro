@@ -1,0 +1,94 @@
+---
+const repoUrl = 'https://github.com/TKrT0/cat-cursor-custom';
+const releasesUrl = `${repoUrl}/releases`;
+const issuesUrl = `${repoUrl}/issues`;
+const licenseUrl = `${repoUrl}/blob/main/LICENSE`;
+---
+
+<!-- Generous breathing buffer above the Footer -->
+<div aria-hidden="true" class="h-[18vh] bg-paper"></div>
+
+<footer class="relative overflow-hidden border-t border-line bg-paper pt-14 pb-20 sm:pt-16 sm:pb-16">
+  <!-- Playful subtle decorative paw-print accents across the Footer -->
+  <div
+    aria-hidden="true"
+    class="pointer-events-none mx-auto mb-8 flex max-w-6xl items-center justify-between px-5 text-ink/15 sm:px-8"
+  >
+    <div class="flex items-center gap-4">
+      <svg width="16" height="16" viewBox="0 0 36 36" fill="currentColor" class="-rotate-12">
+        <ellipse cx="18" cy="23.5" rx="7" ry="5.5" />
+        <circle cx="9.5" cy="14.5" r="2.8" />
+        <circle cx="15" cy="10.5" r="2.9" />
+        <circle cx="21" cy="10.5" r="2.9" />
+        <circle cx="26.5" cy="14.5" r="2.8" />
+      </svg>
+      <svg width="14" height="14" viewBox="0 0 36 36" fill="currentColor" class="translate-y-1 rotate-12">
+        <ellipse cx="18" cy="23.5" rx="7" ry="5.5" />
+        <circle cx="9.5" cy="14.5" r="2.8" />
+        <circle cx="15" cy="10.5" r="2.9" />
+        <circle cx="21" cy="10.5" r="2.9" />
+        <circle cx="26.5" cy="14.5" r="2.8" />
+      </svg>
+      <svg width="16" height="16" viewBox="0 0 36 36" fill="currentColor" class="-rotate-6">
+        <ellipse cx="18" cy="23.5" rx="7" ry="5.5" />
+        <circle cx="9.5" cy="14.5" r="2.8" />
+        <circle cx="15" cy="10.5" r="2.9" />
+        <circle cx="21" cy="10.5" r="2.9" />
+        <circle cx="26.5" cy="14.5" r="2.8" />
+      </svg>
+    </div>
+
+    <div class="hidden items-center gap-3 sm:flex">
+      <span class="h-2 w-2 rotate-45 bg-ink/20"></span>
+      <span class="h-2.5 w-2.5 rounded-full bg-oval/35"></span>
+      <span class="h-2 w-2 rotate-45 bg-ink/20"></span>
+    </div>
+  </div>
+
+  <div class="mx-auto flex max-w-6xl flex-col gap-6 px-5 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+    <div class="space-y-1.5">
+      <div class="flex items-center gap-3">
+        <p class="text-lg font-extrabold text-ink" style="font-family: var(--font-display);">
+          Cat Cursor Custom
+        </p>
+        <!-- Secret interactive paw print mark: tap for ball, tap 5x for surprise pet! -->
+        <button
+          type="button"
+          id="footer-secret-paws"
+          aria-label="Curious paw print mark"
+          title="Curious paw print"
+          class="inline-flex items-center gap-1 rounded-full border border-line bg-surface p-1.5 text-ink/55 transition-[color,border-color,transform] duration-150 hover:scale-110 hover:border-oval hover:text-oval"
+        >
+          <svg width="16" height="16" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
+            <ellipse cx="18" cy="23.5" rx="7" ry="5.5" />
+            <circle cx="9.5" cy="14.5" r="2.8" />
+            <circle cx="15" cy="10.5" r="2.9" />
+            <circle cx="21" cy="10.5" r="2.9" />
+            <circle cx="26.5" cy="14.5" r="2.8" />
+          </svg>
+        </button>
+      </div>
+      <p class="small-copy font-semibold text-ink">
+        Free for everyone. Open source under the MIT license.
+      </p>
+      <p id="footer-secret-hint" class="small-copy text-muted">
+        Inspired by Cat Cursor. Native desktop companion for Linux and Windows.
+      </p>
+    </div>
+
+    <nav aria-label="Footer" class="flex flex-wrap items-center gap-x-6 gap-y-2">
+      <a href={repoUrl} target="_blank" rel="noopener noreferrer" class="nav-link font-bold text-ink">
+        GitHub
+      </a>
+      <a href={releasesUrl} target="_blank" rel="noopener noreferrer" class="nav-link font-bold text-ink">
+        Releases
+      </a>
+      <a href={issuesUrl} target="_blank" rel="noopener noreferrer" class="nav-link">
+        Issues
+      </a>
+      <a href={licenseUrl} target="_blank" rel="noopener noreferrer" class="nav-link">
+        MIT License
+      </a>
+    </nav>
+  </div>
+</footer>
