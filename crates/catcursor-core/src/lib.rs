@@ -1,5 +1,7 @@
+pub mod engine;
 pub mod ffi;
 pub mod follower;
+pub mod fx2d;
 pub mod json;
 pub mod math;
 pub mod pose;
@@ -345,12 +347,12 @@ mod tests {
 
     #[test]
     fn engine_frame_budget_under_50us() {
-        let mut engine = crate::ffi::CatEngine::new();
+        let mut engine = crate::engine::CatEngine::new();
         let start = std::time::Instant::now();
         let frames = 10_000u32;
         for i in 0..frames {
             let t = (i as f64) / 60.0;
-            let input = crate::ffi::CatMouseInput {
+            let input = crate::engine::CatMouseInput {
                 screen_x: 500.0 + 300.0 * (t * 2.0).sin(),
                 screen_y: 400.0 + 200.0 * (t * 1.7).cos(),
                 left_clicks: if i % 60 == 0 { 1 } else { 0 },
@@ -359,10 +361,182 @@ mod tests {
             let out = engine.step(1.0 / 60.0, input);
             assert!(out.prim_count > 0);
             assert!(out.canvas_bounds[2] > out.canvas_bounds[0]);
+            assert!(out.dirty_rect_opt().is_some());
         }
         let elapsed_us = start.elapsed().as_secs_f64() * 1e6;
         let per_frame_us = elapsed_us / (frames as f64);
         eprintln!("CatEngine::step avg = {per_frame_us:.2} us/frame ({:.2}% of 1 core @ 60fps)", per_frame_us * 60.0 / 10_000.0);
         assert!(per_frame_us < 100.0, "too slow: {per_frame_us:.2} us/frame");
+    }
+
+    #[test]
+    fn safe_engine_api_zero_alloc_and_dirty_rect() {
+        use crate::engine::{CatEngine, CatMouseInput, CATCURSOR_ABI_VERSION};
+        assert_eq!(crate::ffi::cat_engine_abi_version(), CATCURSOR_ABI_VERSION);
+        assert_eq!(std::mem::size_of::<crate::powers::Spark>(), 48);
+
+        let mut engine = CatEngine::new();
+        assert!(engine.set_style_by_id("voltpaw")); // superhero lightning style
+        engine.jump(500.0, 400.0);
+
+        // Warmup frame to grow buffers
+        let f0 = engine.step(
+            1.0 / 60.0,
+            CatMouseInput {
+                screen_x: 620.0,
+                screen_y: 410.0,
+                ..Default::default()
+            },
+        );
+        assert!(f0.prim_count as usize == engine.prims().len());
+        let prim_cap = engine.prims().as_ptr();
+
+        // Subsequent frames should reuse the exact prim buffer without reallocating
+        for i in 1..60 {
+            let out = engine.step(
+                1.0 / 60.0,
+                CatMouseInput {
+                    screen_x: 620.0 + (i as f64) * 6.0,
+                    screen_y: 410.0,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(engine.prims().as_ptr(), prim_cap);
+            let dr = out.dirty_rect_opt().expect("visible companion dirty rect");
+            assert!(dr[0] <= out.quad_left as f32);
+            assert!(dr[1] <= out.quad_top as f32);
+            assert!(dr[2] >= (out.quad_left + out.quad_width) as f32);
+            assert!(dr[3] >= (out.quad_top + out.quad_height) as f32);
+            if out.spark_count > 0 && out.spark_bounds[2] > out.spark_bounds[0] {
+                assert!(dr[0] <= out.spark_bounds[0]);
+                assert!(dr[2] >= out.spark_bounds[2]);
+            }
+        }
+
+        // Expanded dirty rect includes yarn ball when present
+        assert!(engine.toggle_yarn(100.0, 120.0, 0.0, 0.0, 1920.0, 1080.0));
+        let f_yarn = engine.step(1.0 / 60.0, CatMouseInput { screen_x: 900.0, screen_y: 410.0, ..Default::default() });
+        let ys = engine.yarn_state();
+        let expanded = f_yarn
+            .expanded_dirty_rect(Some((900.0, 410.0)), Some(&ys))
+            .expect("expanded dirty rect");
+        assert!(expanded[0] <= ys.x as f32 - 35.0);
+        assert!(expanded[1] <= ys.y as f32 - 35.0);
+        assert!(!engine.toggle_yarn(100.0, 120.0, 0.0, 0.0, 1920.0, 1080.0));
+    }
+
+    #[test]
+    fn fx2d_drawlist_and_yarn_sdf_premul_invariants() {
+        use crate::engine::{CatEngine, CatMouseInput};
+        use crate::fx2d::{
+            build_fx2d_into, render_yarn_ball_bgra, render_yarn_ball_rgba, Fx2dCmd, YARN_TEX_SIZE,
+        };
+
+        let mut engine = CatEngine::new();
+        engine.set_preview_mode(true);
+        let mut cmds = Vec::with_capacity(16);
+
+        for (act, min_cmds) in [
+            (Act::Sleep, 3usize),
+            (Act::Purr, 4usize),
+            (Act::Fall, 3usize),
+            (Act::Meow, 4usize),
+        ] {
+            engine.preview_act(act);
+            let frame = engine.step(0.15, CatMouseInput::default());
+            let anchor = build_fx2d_into(&frame, 1.25, &mut cmds);
+            assert!(anchor.is_some(), "expected 2D FX for {act:?}");
+            assert!(cmds.len() >= min_cmds, "too few cmds for {act:?}: {}", cmds.len());
+        }
+        assert!(matches!(cmds[0], Fx2dCmd::SpeechBubble { .. }));
+
+        // Verify strict premultiplied alpha invariant (r,g,b <= a) for both RGBA & BGRA yarn sprites
+        let mut rgba = vec![0u8; YARN_TEX_SIZE * YARN_TEX_SIZE * 4];
+        let mut bgra = vec![0u8; YARN_TEX_SIZE * YARN_TEX_SIZE * 4];
+        for red_look in [false, true] {
+            render_yarn_ball_rgba(&mut rgba, 0.75, red_look);
+            render_yarn_ball_bgra(&mut bgra, 0.75, red_look);
+            let mut opaque_count = 0usize;
+            for (p_rgba, p_bgra) in rgba.chunks_exact(4).zip(bgra.chunks_exact(4)) {
+                assert_eq!(p_rgba[0], p_bgra[2]);
+                assert_eq!(p_rgba[1], p_bgra[1]);
+                assert_eq!(p_rgba[2], p_bgra[0]);
+                assert_eq!(p_rgba[3], p_bgra[3]);
+                let a = p_rgba[3];
+                assert!(p_rgba[0] <= a && p_rgba[1] <= a && p_rgba[2] <= a);
+                if a > 200 {
+                    opaque_count += 1;
+                }
+            }
+            assert!(opaque_count > 600, "yarn sphere should cover >600 pixels, got {opaque_count}");
+        }
+    }
+
+    #[test]
+    fn multi_monitor_l_shape_yarn_and_high_fps_substep() {
+        use crate::engine::{CatEngine, CatMouseInput, MonitorRect};
+
+        // L-shaped dual monitor setup:
+        // Left:  [0..1920, 0..1080]
+        // Right: [1920..3840, 360..1080]  (top-right [1920..3840, 0..360] is dead void!)
+        let monitors = [
+            MonitorRect::new(0.0, 0.0, 1920.0, 1080.0, 1.0),
+            MonitorRect::new(1920.0, 360.0, 1920.0, 720.0, 1.5),
+        ];
+
+        let mut y = crate::yarn::Yarn::default();
+        y.set_monitors(&monitors);
+
+        // 1. Seamless crossing across shared seam (y=700 is inside both monitors)
+        y.present = true;
+        y.x = 1905.0;
+        y.y = 700.0;
+        y.vx = 600.0;
+        y.vy = 0.0;
+        for _ in 0..10 {
+            y.step(1.0 / 60.0, 0.0, 0.0, false);
+        }
+        assert!(y.x > 1925.0, "yarn should roll across shared monitor seam, got x={}", y.x);
+
+        // 2. Bouncing off outer wall next to dead void (y=100 is above right monitor)
+        y.x = 1895.0;
+        y.y = 100.0;
+        y.vx = 600.0;
+        y.vy = 0.0;
+        for _ in 0..20 {
+            y.step(1.0 / 60.0, 0.0, 0.0, false);
+            assert!(
+                monitors.iter().any(|m| m.contains(y.x, y.y)),
+                "yarn escaped into dead void at ({}, {})",
+                y.x,
+                y.y
+            );
+        }
+        assert!(y.x <= 1920.0 - crate::yarn::Yarn::RADIUS + 0.1);
+
+        // 3. High-refresh pacing + deterministic sub-stepping + GPU std140/std430 alignment
+        assert_eq!(std::mem::size_of::<Uniforms>(), 256);
+        assert_eq!(std::mem::size_of::<Prim>(), 80);
+        assert_eq!(std::mem::size_of::<crate::powers::Spark>(), 48);
+        assert_eq!(std::mem::size_of::<MonitorRect>(), 40);
+        assert_eq!(std::mem::size_of::<crate::engine::CatFrameOut>(), 168);
+
+        let mut engine = CatEngine::new();
+        engine.set_monitors(&monitors);
+        assert_eq!(engine.monitor_at(2500.0, 600.0).unwrap().scale, 1.5);
+        assert!(engine.monitor_at(2500.0, 100.0).is_none());
+
+        engine.set_max_fps(144);
+        let active = engine.step(
+            0.05, // large lag spike -> internally sub-stepped
+            CatMouseInput {
+                screen_x: 800.0,
+                screen_y: 400.0,
+                left_clicks: 1,
+                ..Default::default()
+            },
+        );
+        assert_eq!(active.want_fps, 144);
+        assert!(active.prim_count > 0);
     }
 }

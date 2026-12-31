@@ -607,3 +607,11 @@ fn volume_watcher_loop(_cb: Arc<dyn Fn(f64) + Send + Sync>) {
     // On Windows, VK_VOLUME_UP / VK_VOLUME_DOWN are intercepted directly by the
     // Win32 keyboard hook in win_backend.rs to trigger companion voice cues.
 }
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn audio_worker_loop(_mix: Arc<(Mutex<MixState>, Condvar)>) {
+    // CoreAudio / AVAudioEngine backend placeholder for macOS.
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn volume_watcher_loop(_cb: Arc<dyn Fn(f64) + Send + Sync>) {}

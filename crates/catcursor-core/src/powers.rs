@@ -12,6 +12,22 @@ pub struct Spark {
     pub shape: [f32; 4], // ra, rb, kind, turn
 }
 
+/// Reusable scratch buffers for zero-allocation per-frame spark emission.
+#[derive(Default)]
+pub struct SparkScratch {
+    cores: Vec<Spark>,
+    path: Vec<((f64, f64), f64)>,
+}
+
+impl SparkScratch {
+    pub fn with_capacity(cap: usize) -> Self {
+        Self {
+            cores: Vec::with_capacity(cap),
+            path: Vec::with_capacity(64),
+        }
+    }
+}
+
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glow {
@@ -574,10 +590,25 @@ impl Powers {
 
     pub fn sparks(&self, s: &Style, k: f64) -> Vec<Spark> {
         let mut out = Vec::new();
-        let mut cores = Vec::new();
+        let mut scratch = SparkScratch::default();
+        self.write_sparks_into(s, k, &mut out, &mut scratch);
+        out
+    }
+
+    /// Populates `out` in-place using reusable `scratch` buffers (zero allocations after warmup).
+    pub fn write_sparks_into(
+        &self,
+        s: &Style,
+        k: f64,
+        out: &mut Vec<Spark>,
+        scratch: &mut SparkScratch,
+    ) {
+        out.clear();
+        scratch.cores.clear();
         let main = hex_to_rgba(&s.accent, 1.0);
         let second = hex_to_rgba(&s.accessory_color, 1.0);
 
+        let cores = &mut scratch.cores;
         let mut seg = |a: (f64, f64),
                        b: (f64, f64),
                        ra: f64,
@@ -599,7 +630,8 @@ impl Powers {
         };
 
         if self.kind == Power::Lightning && self.trail.len() > 2 && self.strands.len() == 4 {
-            let mut path: Vec<((f64, f64), f64)> = Vec::new();
+            let path = &mut scratch.path;
+            path.clear();
             let mut carry = 0.0;
             let gap = 13.0 * k;
             for i in (1..self.trail.len()).rev() {
@@ -685,7 +717,6 @@ impl Powers {
                 );
             }
         }
-        out.extend(cores);
-        out
+        out.extend_from_slice(&scratch.cores);
     }
 }

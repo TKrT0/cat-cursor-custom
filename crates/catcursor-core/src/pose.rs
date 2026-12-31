@@ -26,6 +26,29 @@ pub enum Act {
 }
 
 impl Act {
+    pub fn from_u32(v: u32) -> Self {
+        match v {
+            0 => Act::Idle,
+            1 => Act::Walk,
+            2 => Act::Run,
+            3 => Act::Sit,
+            4 => Act::Loading,
+            5 => Act::Sleep,
+            6 => Act::Wake,
+            7 => Act::LeftPaw,
+            8 => Act::RightPaw,
+            9 => Act::BothPaws,
+            10 => Act::Drag,
+            11 => Act::Fall,
+            12 => Act::Purr,
+            13 => Act::Stretch,
+            14 => Act::Meow,
+            15 => Act::Roll,
+            16 => Act::Play,
+            _ => Act::Idle,
+        }
+    }
+
     pub fn duration(self) -> Option<f32> {
         match self {
             Act::LeftPaw | Act::RightPaw => Some(0.42),

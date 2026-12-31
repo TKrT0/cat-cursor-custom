@@ -1,11 +1,5 @@
 use crate::avatar::make_gpui_avatar;
-use catcursor_core::ffi::{
-    cat_engine_free, cat_engine_new, cat_engine_prims, cat_engine_preview_act,
-    cat_engine_preview_turn, cat_engine_set_config, cat_engine_set_preview_mode,
-    cat_engine_set_style_json, cat_engine_step, cat_engine_uniforms, CatConfig, CatEngine,
-    CatMouseInput,
-};
-use catcursor_core::json::style_to_json;
+use catcursor_core::engine::{CatConfig, CatEngine, CatMouseInput};
 use catcursor_core::rig::{CANVAS_H, CANVAS_W};
 use catcursor_core::style::{Animal, Style};
 use glow::HasContext;
@@ -14,6 +8,7 @@ use image::{Frame, RgbaImage};
 #[cfg(target_os = "linux")]
 use khronos_egl as egl;
 use smallvec::smallvec;
+#[cfg(target_os = "windows")]
 use std::ffi::CString;
 use std::sync::Arc;
 
@@ -227,19 +222,19 @@ impl GlState {
         }
     }
 
-    fn render_engine(&mut self, engine: *const CatEngine, bounds: [f32; 4], prim_count: u32) -> Option<Arc<RenderImage>> {
+    fn render_engine(&mut self, engine: &CatEngine, bounds: [f32; 4], prim_count: u32) -> Option<Arc<RenderImage>> {
         self.egl_inst
             .make_current(self.display, Some(self.surface), Some(self.surface), Some(self.context))
             .ok()?;
 
-        unsafe {
-            let u_ptr = cat_engine_uniforms(engine);
-            let p_ptr = cat_engine_prims(engine);
-            if u_ptr.is_null() || p_ptr.is_null() || prim_count == 0 {
-                return None;
-            }
+        let prims = engine.prims();
+        let count = (prim_count as usize).min(prims.len()).min(96);
+        if count == 0 {
+            return None;
+        }
 
-            let mut u = *u_ptr;
+        unsafe {
+            let mut u = *engine.uniforms();
             let scale_px = (STAGE_W as f32 / CANVAS_W).min(STAGE_H as f32 / CANVAS_H);
             u.view[0] = scale_px;
             u.view[1] = STAGE_H as f32;
@@ -254,10 +249,9 @@ impl GlState {
 
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.prims_tex));
-            let count = (prim_count as i32).min(96);
             let prim_bytes = std::slice::from_raw_parts(
-                p_ptr as *const u8,
-                (count as usize) * std::mem::size_of::<catcursor_core::rig::Prim>(),
+                prims.as_ptr() as *const u8,
+                count * std::mem::size_of::<catcursor_core::rig::Prim>(),
             );
             gl.tex_sub_image_2d(
                 glow::TEXTURE_2D,
@@ -265,7 +259,7 @@ impl GlState {
                 0,
                 0,
                 5,
-                count,
+                count as i32,
                 glow::RGBA,
                 glow::FLOAT,
                 glow::PixelUnpackData::Slice(Some(prim_bytes)),
@@ -635,21 +629,21 @@ impl GlState {
 
     fn render_engine(
         &mut self,
-        engine: *const CatEngine,
+        engine: &CatEngine,
         bounds: [f32; 4],
         prim_count: u32,
     ) -> Option<Arc<RenderImage>> {
         use windows_sys::Win32::Graphics::OpenGL::wglMakeCurrent;
+        let prims = engine.prims();
+        let count = (prim_count as usize).min(prims.len()).min(96);
+        if count == 0 {
+            return None;
+        }
         unsafe {
             if wglMakeCurrent(self.hdc, self.hglrc) == 0 {
                 return None;
             }
-            let u_ptr = cat_engine_uniforms(engine);
-            let p_ptr = cat_engine_prims(engine);
-            if u_ptr.is_null() || p_ptr.is_null() || prim_count == 0 {
-                return None;
-            }
-            let mut u = *u_ptr;
+            let mut u = *engine.uniforms();
             let scale_px = (STAGE_W as f32 / CANVAS_W).min(STAGE_H as f32 / CANVAS_H);
             u.view[0] = scale_px;
             u.view[1] = STAGE_H as f32;
@@ -664,10 +658,9 @@ impl GlState {
 
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.prims_tex));
-            let count = (prim_count as i32).min(96);
             let prim_bytes = std::slice::from_raw_parts(
-                p_ptr as *const u8,
-                (count as usize) * std::mem::size_of::<catcursor_core::rig::Prim>(),
+                prims.as_ptr() as *const u8,
+                count * std::mem::size_of::<catcursor_core::rig::Prim>(),
             );
             gl.tex_sub_image_2d(
                 glow::TEXTURE_2D,
@@ -675,7 +668,7 @@ impl GlState {
                 0,
                 0,
                 5,
-                count,
+                count as i32,
                 glow::RGBA,
                 glow::FLOAT,
                 glow::PixelUnpackData::Slice(Some(prim_bytes)),
@@ -765,8 +758,27 @@ impl Drop for GlState {
     }
 }
 
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+struct GlState;
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+impl GlState {
+    fn init() -> Option<Self> {
+        None
+    }
+
+    fn render_engine(
+        &mut self,
+        _engine: &CatEngine,
+        _bounds: [f32; 4],
+        _prim_count: u32,
+    ) -> Option<Arc<RenderImage>> {
+        None
+    }
+}
+
 pub struct StageRenderer {
-    engine: *mut CatEngine,
+    engine: CatEngine,
     gl: Option<GlState>,
     current_style: Style,
     pub last_animal_id: i32,
@@ -774,22 +786,17 @@ pub struct StageRenderer {
 
 impl StageRenderer {
     pub fn new(initial: &Style, toy_id: u32) -> Self {
-        let engine = cat_engine_new();
-        unsafe {
-            cat_engine_set_preview_mode(engine, 1);
-            cat_engine_set_config(
-                engine,
-                CatConfig {
-                    size_percent: 100.0,
-                    opacity: 1.0,
-                    hide_pointer: 0,
-                    show_dot: 0,
-                    hide_typing: 0,
-                    allow_sleep: 1,
-                    toy: toy_id,
-                },
-            );
-        }
+        let mut engine = CatEngine::new();
+        engine.set_preview_mode(true);
+        engine.set_config(CatConfig {
+            size_percent: 100.0,
+            opacity: 1.0,
+            hide_pointer: 0,
+            show_dot: 0,
+            hide_typing: 0,
+            allow_sleep: 1,
+            toy: toy_id,
+        });
         let gl = GlState::init();
         let mut s = Self {
             engine,
@@ -804,44 +811,31 @@ impl StageRenderer {
     pub fn set_style(&mut self, style: &Style) {
         self.current_style = style.clone();
         self.last_animal_id = style.animal as i32;
-        if let Ok(cstr) = CString::new(style_to_json(style)) {
-            unsafe {
-                cat_engine_set_style_json(self.engine, cstr.as_ptr());
-            }
-        }
+        self.engine.set_style(style.clone());
     }
 
     pub fn set_toy(&mut self, toy_id: u32) {
-        unsafe {
-            cat_engine_set_config(
-                self.engine,
-                CatConfig {
-                    size_percent: 100.0,
-                    opacity: 1.0,
-                    hide_pointer: 0,
-                    show_dot: 0,
-                    hide_typing: 0,
-                    allow_sleep: 1,
-                    toy: toy_id,
-                },
-            );
-        }
+        self.engine.set_config(CatConfig {
+            size_percent: 100.0,
+            opacity: 1.0,
+            hide_pointer: 0,
+            show_dot: 0,
+            hide_typing: 0,
+            allow_sleep: 1,
+            toy: toy_id,
+        });
     }
 
     pub fn play_act(&mut self, act_id: u32) {
-        unsafe {
-            cat_engine_preview_act(self.engine, act_id);
-        }
+        self.engine.preview_act_id(act_id);
     }
 
     pub fn turn(&mut self, delta_rad: f32) {
-        unsafe {
-            cat_engine_preview_turn(self.engine, delta_rad);
-        }
+        self.engine.preview_turn(delta_rad);
     }
 
     pub fn step_and_render(&mut self, dt: f64) -> Arc<RenderImage> {
-        let frame = unsafe { cat_engine_step(self.engine, dt, CatMouseInput::default()) };
+        let frame = self.engine.step(dt, CatMouseInput::default());
         self.last_animal_id = frame.animal as i32;
 
         if self.current_style.animal == Animal::Picture {
@@ -849,18 +843,10 @@ impl StageRenderer {
         }
 
         if let Some(ref mut gl) = self.gl {
-            if let Some(img) = gl.render_engine(self.engine, frame.canvas_bounds, frame.prim_count) {
+            if let Some(img) = gl.render_engine(&self.engine, frame.canvas_bounds, frame.prim_count) {
                 return img;
             }
         }
         make_gpui_avatar(&self.current_style, 256)
-    }
-}
-
-impl Drop for StageRenderer {
-    fn drop(&mut self) {
-        unsafe {
-            cat_engine_free(self.engine);
-        }
     }
 }

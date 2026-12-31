@@ -78,6 +78,15 @@ pub struct RigFrame {
     pub paw: V2,
 }
 
+impl RigFrame {
+    pub fn with_capacity(cap: usize) -> Self {
+        Self {
+            prims: Vec::with_capacity(cap),
+            ..Default::default()
+        }
+    }
+}
+
 #[inline]
 pub fn project_ground(x: f32, y: f32) -> V2 {
     V2::new(x, y * CAM_S)
@@ -94,10 +103,25 @@ pub fn build_rig(
     shadow: f32,
     wind: f32,
 ) -> RigFrame {
-    let mut out = RigFrame {
-        prims: Vec::with_capacity(64),
-        ..Default::default()
-    };
+    let mut out = RigFrame::with_capacity(64);
+    build_rig_into(&mut out, pose, s, heading, eyes, spinner, time, shadow, wind);
+    out
+}
+
+/// Populates `out` in-place, reusing `out.prims`'s allocation for zero-alloc per-frame updates.
+#[allow(clippy::too_many_arguments)]
+pub fn build_rig_into(
+    out: &mut RigFrame,
+    pose: &Pose,
+    s: &Style,
+    heading: f32,
+    eyes: EyeMode,
+    spinner: f32,
+    time: f32,
+    shadow: f32,
+    wind: f32,
+) {
+    out.prims.clear();
 
     let ch = heading.cos();
     let sh = heading.sin();
@@ -577,5 +601,4 @@ pub fn build_rig(
     out.ear_top = V2::new(hc.x, e1.y.max(e2.y));
     let lead = clamp01((pose.fr.x - pose.fl.x) / 12.0 + 0.5);
     out.paw = flat(pose.fl.mix(pose.fr, lead) + V3::new(5.0, 0.0, -4.0));
-    out
 }

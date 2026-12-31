@@ -2,8 +2,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use crate::avatar::make_tray_bgra;
-use crate::lang::Lang;
-use catcursor_core::style::Style;
+use crate::platform::{TrayCommand, TraySnapshot};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -43,120 +42,6 @@ const ID_PTR_SMART: usize = 1010;
 const ID_PTR_ALWAYS: usize = 1011;
 const ID_PTR_KEEP: usize = 1012;
 const ID_STYLE_BASE: usize = 2000;
-
-#[derive(Clone, Debug)]
-pub enum TrayCommand {
-    OpenStudio,
-    CloseStudio,
-    ToggleStudio,
-    ToggleEnabled,
-    SelectStyle(String),
-    SurpriseMe,
-    SetHidePointerMode(i32),
-    ToggleYarn,
-    ToggleSounds,
-    OpenUpdate,
-    Quit,
-}
-
-#[derive(Clone)]
-pub struct TraySnapshot {
-    pub current_style: Style,
-    pub current_name: String,
-    pub all_styles: Vec<(String, String)>,
-    pub enabled: bool,
-    pub sounds: bool,
-    pub hide_pointer_mode: i32,
-    pub window_open: bool,
-    pub update_label: Option<String>,
-    pub label_on: String,
-    pub label_off: String,
-    pub label_state_on: String,
-    pub label_state_off: String,
-    pub label_style: String,
-    pub label_surprise: String,
-    pub label_yarn: String,
-    pub label_sounds: String,
-    pub label_customize: String,
-    pub label_hide_window: String,
-    pub label_quit: String,
-    pub label_pointer: String,
-    pub label_ptr_smart: String,
-    pub label_ptr_always: String,
-    pub label_ptr_keep: String,
-}
-
-impl TraySnapshot {
-    pub fn build(
-        current_style: Style,
-        all_styles: &[(String, String)],
-        enabled: bool,
-        sounds: bool,
-        hide_pointer_mode: i32,
-        window_open: bool,
-        update_version: Option<&str>,
-        lang: &Lang,
-    ) -> Self {
-        let current_name = all_styles
-            .iter()
-            .find(|(id, _)| *id == current_style.id)
-            .map(|(_, n)| n.clone())
-            .unwrap_or_else(|| current_style.name.clone());
-        let update_label = update_version.map(|v| {
-            let tpl = lang.ui(
-                "Update available: v{v}",
-                "Actualización disponible: v{v}",
-                "Mise à jour disponible : v{v}",
-                "アップデートあり: v{v}",
-                "有新版本可用: v{v}",
-            );
-            tpl.replace("{v}", v)
-        });
-        Self {
-            current_style,
-            current_name,
-            all_styles: all_styles.to_vec(),
-            enabled,
-            sounds,
-            hide_pointer_mode,
-            window_open,
-            update_label,
-            label_on: lang.tr("menu.on", "Turn on"),
-            label_off: lang.tr("menu.off", "Turn off"),
-            label_state_on: lang.tr("state.on", "On"),
-            label_state_off: lang.tr("state.off", "Off"),
-            label_style: lang.tr("menu.style", "Style"),
-            label_surprise: lang.tr("gallery.surprise", "Surprise me"),
-            label_yarn: lang.tr("menu.yarnThrow", "Throw a ball of yarn"),
-            label_sounds: lang.tr("menu.sounds", "Sound effects"),
-            label_customize: lang.tr("menu.customize", "Customize…"),
-            label_hide_window: lang.tr("menu.close", "Close"),
-            label_quit: lang.tr("menu.quit", "Quit Cat Cursor"),
-            label_pointer: lang.tr("cursor.hideArrow", "System Pointer"),
-            label_ptr_smart: lang.ui(
-                "Smart (arrow only)",
-                "Inteligente (solo flecha)",
-                "Intelligent (flèche seule)",
-                "スマート（矢印のみ）",
-                "智能（仅隐藏箭头）",
-            ),
-            label_ptr_always: lang.ui(
-                "Always replace",
-                "Reemplazar siempre",
-                "Toujours remplacer",
-                "常に置換",
-                "始终替换",
-            ),
-            label_ptr_keep: lang.ui(
-                "Keep system cursor",
-                "Mantener cursor del sistema",
-                "Garder le curseur système",
-                "システムカーソルを残す",
-                "保留系统光标",
-            ),
-        }
-    }
-}
 
 struct SharedTray {
     snap: TraySnapshot,

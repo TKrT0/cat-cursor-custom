@@ -2,10 +2,7 @@
 
 use super::fx::LayerFx;
 use super::wayland::LayerOutput;
-use catcursor_core::ffi::{
-    cat_engine_prims, cat_engine_sparks, cat_engine_sticker, cat_engine_uniforms,
-    cat_engine_yarn_state, CatEngine, CatFrameOut,
-};
+use catcursor_core::engine::{CatEngine, CatFrameOut};
 use catcursor_core::powers::Spark;
 use catcursor_core::rig::Prim;
 use glow::HasContext;
@@ -318,13 +315,14 @@ impl LayerGl {
     pub fn render_output(
         &mut self,
         out: &mut LayerOutput,
-        engine: *const CatEngine,
+        engine: &CatEngine,
         frame: &CatFrameOut,
         fx: &mut LayerFx,
         picture_path: &str,
         mouse_x: f32,
         mouse_y: f32,
         draw_dot: bool,
+        look_red: bool,
         opacity: f32,
         elapsed_secs: f32,
     ) {
@@ -462,12 +460,12 @@ impl LayerGl {
 
             // 1. Batched superhero particle sparks
             if frame.spark_count > 0 && alpha > 0.005 {
-                let s_ptr = cat_engine_sparks(engine);
-                let count = (frame.spark_count as usize).min(MAX_SPARKS);
-                if !s_ptr.is_null() && count > 0 {
-                    let sparks = std::slice::from_raw_parts(s_ptr, count);
+                let all_sparks = engine.sparks();
+                let count = (frame.spark_count as usize).min(all_sparks.len()).min(MAX_SPARKS);
+                if count > 0 {
+                    let sparks = &all_sparks[..count];
                     let spark_bytes = std::slice::from_raw_parts(
-                        s_ptr as *const u8,
+                        sparks.as_ptr() as *const u8,
                         count * std::mem::size_of::<Spark>(),
                     );
                     gl.active_texture(glow::TEXTURE0);
@@ -541,9 +539,9 @@ impl LayerGl {
             }
 
             // 2. Throwable yarn ball
-            let yarn = cat_engine_yarn_state(engine);
+            let yarn = engine.yarn_state();
             if yarn.present != 0 {
-                let (rgba, yw, yh) = fx.render_yarn(yarn.spin);
+                let (rgba, yw, yh) = fx.render_yarn(yarn.spin, look_red);
                 let yl = yarn.x as f32 - (yw as f32) * 0.5;
                 let yt = yarn.y as f32 - (yh as f32) * 0.5;
                 self.draw_tex_quad(&mvp, rgba, yw, yh, yl, yt, yw as f32, yh as f32, opacity);
@@ -551,7 +549,7 @@ impl LayerGl {
 
             // 3. Companion SDF body or Picture Sticker
             if frame.is_picture != 0 && alpha > 0.005 {
-                let st = cat_engine_sticker(engine);
+                let st = engine.sticker();
                 if let Some((rgba, sw_img, sh_img)) = fx.load_sticker(picture_path) {
                     let base = 110.0 * frame.scale;
                     let draw_w = (base * st.sx.abs().max(0.2)).max(16.0);
@@ -571,19 +569,18 @@ impl LayerGl {
                     );
                 }
             } else if frame.prim_count > 0 && alpha > 0.005 {
-                let u_ptr = cat_engine_uniforms(engine);
-                let p_ptr = cat_engine_prims(engine);
-                if !u_ptr.is_null() && !p_ptr.is_null() {
-                    let mut u = *u_ptr;
+                let prims = engine.prims();
+                let count = (frame.prim_count as usize).min(prims.len()).min(96);
+                if count > 0 {
+                    let mut u = *engine.uniforms();
                     let qw = frame.quad_width as f32;
                     let qh = frame.quad_height as f32;
                     u.view[0] = frame.scale;
                     u.view[1] = qh;
 
-                    let count = (frame.prim_count as i32).min(96);
                     let prim_bytes = std::slice::from_raw_parts(
-                        p_ptr as *const u8,
-                        (count as usize) * std::mem::size_of::<Prim>(),
+                        prims.as_ptr() as *const u8,
+                        count * std::mem::size_of::<Prim>(),
                     );
                     gl.active_texture(glow::TEXTURE0);
                     gl.bind_texture(glow::TEXTURE_2D, Some(self.prims_tex));
@@ -593,7 +590,7 @@ impl LayerGl {
                         0,
                         0,
                         5,
-                        count,
+                        count as i32,
                         glow::RGBA,
                         glow::FLOAT,
                         glow::PixelUnpackData::Slice(Some(prim_bytes)),
@@ -694,7 +691,7 @@ impl LayerGl {
 
 #[allow(clippy::too_many_arguments)]
 fn compute_local_dirty_rect(
-    engine: *const CatEngine,
+    engine: &CatEngine,
     frame: &CatFrameOut,
     ox: f32,
     oy: f32,
@@ -704,53 +701,18 @@ fn compute_local_dirty_rect(
     mouse_y: f32,
     draw_dot: bool,
 ) -> Option<(f32, f32, f32, f32)> {
-    let mut min_x = f32::INFINITY;
-    let mut min_y = f32::INFINITY;
-    let mut max_x = f32::NEG_INFINITY;
-    let mut max_y = f32::NEG_INFINITY;
-
-    let mut include = |l: f32, t: f32, r: f32, b: f32| {
-        if r <= ox || l >= ox + ow || b <= oy || t >= oy + oh {
-            return;
-        }
-        min_x = min_x.min((l - ox).max(0.0));
-        min_y = min_y.min((t - oy).max(0.0));
-        max_x = max_x.max((r - ox).min(ow));
-        max_y = max_y.max((b - oy).min(oh));
-    };
-
-    if frame.alpha > 0.005 {
-        let ql = frame.quad_left as f32;
-        let qt = frame.quad_top as f32;
-        let qw = frame.quad_width as f32;
-        let qh = frame.quad_height as f32;
-        include(ql - 4.0, qt - 4.0, ql + qw + 4.0, qt + qh + 4.0);
-
-        if frame.fx_active != 0 {
-            let hx = ql + frame.head_x * frame.scale;
-            let ey = qt + frame.ear_top_y * frame.scale;
-            include(hx - 88.0, ey - 124.0, hx + 88.0, ey + 24.0);
-        }
-
-        if frame.spark_count > 0 {
-            let sb = frame.spark_bounds;
-            if sb[2] > sb[0] && sb[3] > sb[1] {
-                include(sb[0] - 8.0, sb[1] - 8.0, sb[2] + 8.0, sb[3] + 8.0);
-            }
-        }
-
-        if draw_dot {
-            include(mouse_x - 14.0, mouse_y - 14.0, mouse_x + 14.0, mouse_y + 14.0);
-        }
+    let yarn = engine.yarn_state();
+    let [l, t, r, b] = frame.expanded_dirty_rect(
+        draw_dot.then_some((mouse_x, mouse_y)),
+        (yarn.present != 0).then_some(&yarn),
+    )?;
+    if r <= ox || l >= ox + ow || b <= oy || t >= oy + oh {
+        return None;
     }
-
-    let yarn = unsafe { cat_engine_yarn_state(engine) };
-    if yarn.present != 0 {
-        let yx = yarn.x as f32;
-        let yy = yarn.y as f32;
-        include(yx - 36.0, yy - 36.0, yx + 36.0, yy + 36.0);
-    }
-
+    let min_x = (l - ox).max(0.0);
+    let min_y = (t - oy).max(0.0);
+    let max_x = (r - ox).min(ow);
+    let max_y = (b - oy).min(oh);
     if min_x < max_x && min_y < max_y {
         Some((min_x, min_y, max_x, max_y))
     } else {

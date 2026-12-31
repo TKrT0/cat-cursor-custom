@@ -1,13 +1,9 @@
 #![cfg(target_os = "windows")]
 
 use crate::avatar::make_cursor_bgra;
-use catcursor_core::ffi::{
-    cat_engine_free, cat_engine_jump, cat_engine_new, cat_engine_prims, cat_engine_set_config,
-    cat_engine_set_style_json, cat_engine_sparks, cat_engine_step, cat_engine_sticker,
-    cat_engine_uniforms, cat_engine_yarn_grab, cat_engine_yarn_hit_test, cat_engine_yarn_remove,
-    cat_engine_yarn_set_bounds, cat_engine_yarn_state, cat_engine_yarn_toss, CatConfig, CatEngine,
-    CatFrameOut, CatMouseInput,
-};
+use crate::platform::{DesktopBackend, PlatformEvent};
+use catcursor_core::engine::{CatConfig, CatEngine, CatFrameOut, CatMouseInput};
+use catcursor_core::fx2d::render_yarn_ball_bgra;
 use catcursor_core::json::style_from_json;
 use catcursor_core::powers::Spark;
 use catcursor_core::style::Style;
@@ -182,37 +178,9 @@ fn compute_overlay_rect(
     let cat_r = frame.quad_left + frame.quad_width + 8.0;
     let cat_b = frame.quad_top + frame.quad_height + 8.0;
 
-    let mut min_x = cat_l;
-    let mut min_y = cat_t;
-    let mut max_x = cat_r;
-    let mut max_y = cat_b;
-
-    // Leave generous room above/around the companion when 2D FX (Meow speech bubble, Sleep Zzz,
-    // Purr hearts, Fall dizzy stars) are active so text bubbles never clip.
-    if matches!(frame.act, 5 | 11 | 12 | 14) {
-        let pad_x = 56.0 * (frame.scale as f64).max(0.6);
-        let pad_top = 68.0 * (frame.scale as f64).max(0.6);
-        min_x -= pad_x;
-        max_x += pad_x;
-        min_y -= pad_top;
-    }
-
-    if draw_dot {
-        min_x = min_x.min(mouse_x - 14.0);
-        min_y = min_y.min(mouse_y - 14.0);
-        max_x = max_x.max(mouse_x + 14.0);
-        max_y = max_y.max(mouse_y + 14.0);
-    }
-
-    if frame.spark_count > 0
-        && frame.spark_bounds[2] > frame.spark_bounds[0]
-        && frame.spark_bounds[3] > frame.spark_bounds[1]
-    {
-        min_x = min_x.min(frame.spark_bounds[0] as f64 - 8.0);
-        min_y = min_y.min(frame.spark_bounds[1] as f64 - 8.0);
-        max_x = max_x.max(frame.spark_bounds[2] as f64 + 8.0);
-        max_y = max_y.max(frame.spark_bounds[3] as f64 + 8.0);
-    }
+    let [min_x, min_y, max_x, max_y] = frame
+        .expanded_dirty_rect(draw_dot.then_some((mouse_x as f32, mouse_y as f32)), None)
+        .unwrap_or([cat_l as f32, cat_t as f32, cat_r as f32, cat_b as f32]);
 
     let mut x0 = min_x.floor() as i32;
     let mut x1 = max_x.ceil() as i32;
@@ -490,14 +458,7 @@ unsafe extern "system" fn overlay_wnd_proc(
     }
 }
 
-#[derive(Clone, Debug)]
-pub enum KWinEvent {
-    SoundCue(i32, i32),
-    ActivateWindow,
-    QuitApp,
-    ToggleGlobalShortcut,
-    ToggleYarn,
-}
+pub type KWinEvent = PlatformEvent;
 
 static IPC_EVENTS_TX: OnceLock<Mutex<Option<Sender<KWinEvent>>>> = OnceLock::new();
 
@@ -1369,7 +1330,7 @@ impl OverlayGl {
     #[allow(clippy::too_many_arguments)]
     fn render_frame(
         &mut self,
-        engine: *const CatEngine,
+        engine: &CatEngine,
         frame: &CatFrameOut,
         win_left: f32,
         win_top: f32,
@@ -1427,12 +1388,12 @@ impl OverlayGl {
 
             // 1. Batched superhero particle sparks (lightning, fire, ice, quake, shadow, stars)
             if frame.spark_count > 0 && alpha > 0.005 {
-                let s_ptr = cat_engine_sparks(engine);
-                let count = (frame.spark_count as usize).min(MAX_SPARKS);
-                if !s_ptr.is_null() && count > 0 {
-                    let sparks = std::slice::from_raw_parts(s_ptr, count);
+                let all_sparks = engine.sparks();
+                let count = (frame.spark_count as usize).min(all_sparks.len()).min(MAX_SPARKS);
+                if count > 0 {
+                    let sparks = &all_sparks[..count];
                     let spark_bytes = std::slice::from_raw_parts(
-                        s_ptr as *const u8,
+                        sparks.as_ptr() as *const u8,
                         count * std::mem::size_of::<Spark>(),
                     );
                     gl.active_texture(glow::TEXTURE0);
@@ -1509,10 +1470,10 @@ impl OverlayGl {
 
             // 2. Companion character SDF body at exact KWin screen quad (skip when in Sticker mode)
             if frame.is_picture == 0 && frame.prim_count > 0 && alpha > 0.005 {
-                let u_ptr = cat_engine_uniforms(engine);
-                let p_ptr = cat_engine_prims(engine);
-                if !u_ptr.is_null() && !p_ptr.is_null() {
-                    let mut u = *u_ptr;
+                let prims = engine.prims();
+                let count = (frame.prim_count as usize).min(prims.len()).min(96);
+                if count > 0 {
+                    let mut u = *engine.uniforms();
                     let qw = frame.quad_width as f32;
                     let qh = frame.quad_height as f32;
                     u.view[0] = frame.scale;
@@ -1520,10 +1481,9 @@ impl OverlayGl {
 
                     gl.active_texture(glow::TEXTURE0);
                     gl.bind_texture(glow::TEXTURE_2D, Some(self.prims_tex));
-                    let count = (frame.prim_count as i32).min(96);
                     let prim_bytes = std::slice::from_raw_parts(
-                        p_ptr as *const u8,
-                        (count as usize) * std::mem::size_of::<catcursor_core::rig::Prim>(),
+                        prims.as_ptr() as *const u8,
+                        count * std::mem::size_of::<catcursor_core::rig::Prim>(),
                     );
                     gl.tex_sub_image_2d(
                         glow::TEXTURE_2D,
@@ -1531,7 +1491,7 @@ impl OverlayGl {
                         0,
                         0,
                         5,
-                        count,
+                        count as i32,
                         glow::RGBA,
                         glow::FLOAT,
                         glow::PixelUnpackData::Slice(Some(prim_bytes)),
@@ -1844,6 +1804,27 @@ impl KWinBridge {
             st.pending_meow = Some(loudness);
         }
     }
+}
+
+impl DesktopBackend for KWinBridge {
+    fn is_effect_loaded(&self) -> bool { Self::is_effect_loaded(self) }
+    fn debug_state(&self) -> String { Self::debug_state(self) }
+    fn load_effect(&self) -> bool { Self::load_effect(self) }
+    fn unload_effect(&self) { Self::unload_effect(self) }
+    fn set_enabled(&self, enabled: bool) { Self::set_enabled(self, enabled) }
+    fn set_style_json(&self, json: &str) { Self::set_style_json(self, json) }
+    fn set_says_text(&self, says: &str) { Self::set_says_text(self, says) }
+    fn set_size(&self, percent: f64) { Self::set_size(self, percent) }
+    fn set_opacity(&self, opacity: f64) { Self::set_opacity(self, opacity) }
+    fn set_hide_pointer_mode(&self, mode: i32) { Self::set_hide_pointer_mode(self, mode) }
+    fn set_show_dot(&self, show: bool) { Self::set_show_dot(self, show) }
+    fn set_hide_typing(&self, hide: bool) { Self::set_hide_typing(self, hide) }
+    fn set_allow_sleep(&self, allow: bool) { Self::set_allow_sleep(self, allow) }
+    fn set_window_reactions(&self, enabled: bool) { Self::set_window_reactions(self, enabled) }
+    fn set_toy(&self, toy_id: u32) { Self::set_toy(self, toy_id) }
+    fn set_look_red(&self, red: bool) { Self::set_look_red(self, red) }
+    fn toggle_yarn(&self) { Self::toggle_yarn(self) }
+    fn trigger_meow(&self, loudness: f64) { Self::trigger_meow(self, loudness) }
 }
 
 impl Drop for KWinBridge {
@@ -2289,7 +2270,7 @@ impl Win2dFx {
     #[allow(clippy::too_many_arguments)]
     unsafe fn paint_all(
         &mut self,
-        engine: *const CatEngine,
+        engine: &CatEngine,
         frame: &CatFrameOut,
         style: &Style,
         says: &str,
@@ -2315,7 +2296,7 @@ impl Win2dFx {
 
         // 0. Picture / Emoji sticker mode body (since SDF rig is skipped when is_picture != 0)
         if frame.is_picture != 0 {
-            let st = unsafe { cat_engine_sticker(engine) };
+            let st = engine.sticker();
             let (sh_cx, sh_cy) = to_local(122.0, 50.0);
             let sh_rx = 30.0 * st.shadow_sx * sc;
             let sh_ry = 8.0 * sc;
@@ -2599,159 +2580,6 @@ impl Drop for Win2dFx {
     }
 }
 
-/// Renders the interactive desktop ball of yarn (64x64 premultiplied BGRA) matching `Cat2D::paintYarnBall`.
-fn render_yarn_ball_bgra(dst: &mut [u8], spin: f64, red_look: bool) {
-    let smoothstep = |e0: f32, e1: f32, x: f32| -> f32 {
-        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    let over = |d: [f32; 4], sr: f32, sg: f32, sb: f32, sa: f32| -> [f32; 4] {
-        let a = sa.clamp(0.0, 1.0);
-        let inv = 1.0 - a;
-        [
-            sr * a + d[0] * inv,
-            sg * a + d[1] * inv,
-            sb * a + d[2] * inv,
-            a + d[3] * inv,
-        ]
-    };
-
-    // Sample loose cubic Bezier yarn tail (38,46) -> (48,56) -> (52,42) -> (61,49)
-    let mut tail_pts = [(0.0f32, 0.0f32); 17];
-    for i in 0..=16 {
-        let t = i as f32 / 16.0;
-        let u = 1.0 - t;
-        let x = u * u * u * 38.0
-            + 3.0 * u * u * t * 48.0
-            + 3.0 * u * t * t * 52.0
-            + t * t * t * 61.0;
-        let y = u * u * u * 46.0
-            + 3.0 * u * u * t * 56.0
-            + 3.0 * u * t * t * 42.0
-            + t * t * t * 49.0;
-        tail_pts[i] = (x, y);
-    }
-
-    let (base_r, base_g, base_b) = if red_look {
-        (0.761f32, 0.227f32, 0.329f32) // #C23A54
-    } else {
-        (0.898f32, 0.706f32, 0.216f32) // #E5B437
-    };
-    let (dark_r, dark_g, dark_b) = if red_look {
-        (0.557f32, 0.133f32, 0.224f32) // #8E2239
-    } else {
-        (0.725f32, 0.541f32, 0.118f32) // #B98A1E
-    };
-
-    let spin_c = (spin as f32).cos();
-    let spin_s = (spin as f32).sin();
-    let groups: [(f32, f32, i32); 3] = [
-        (0.5f32.cos(), 0.5f32.sin(), 5),
-        ((-1.0f32).cos(), (-1.0f32).sin(), 4),
-        (2.2f32.cos(), 2.2f32.sin(), 4),
-    ];
-
-    for py in 0..YARN_SZ {
-        let y = py as f32 + 0.5;
-        for px in 0..YARN_SZ {
-            let x = px as f32 + 0.5;
-            let mut col = [0.0f32; 4];
-
-            // 1. Soft elliptical ground shadow
-            let sx = (x - 37.0) / 17.0;
-            let sy = (y - 47.5) / 5.5;
-            let sd = (sx * sx + sy * sy).sqrt();
-            let sa = (1.0 - smoothstep(0.78, 1.05, sd)) * 0.16;
-            if sa > 0.001 {
-                col = over(col, 0.0, 0.0, 0.0, sa);
-            }
-
-            // 2. Distance to loose yarn tail
-            let mut tail_d = 1e9f32;
-            if x >= 33.0 && y >= 37.0 {
-                for seg in tail_pts.windows(2) {
-                    let (ax, ay) = seg[0];
-                    let (bx, by) = seg[1];
-                    let bax = bx - ax;
-                    let bay = by - ay;
-                    let denom = (bax * bax + bay * bay).max(1e-4);
-                    let t = (((x - ax) * bax + (y - ay) * bay) / denom).clamp(0.0, 1.0);
-                    let dx = x - (ax + bax * t);
-                    let dy = y - (ay + bay * t);
-                    tail_d = tail_d.min(dx.hypot(dy));
-                }
-            }
-            let tail_halo_a = 1.0 - smoothstep(1.9, 2.8, tail_d);
-            if tail_halo_a > 0.001 {
-                col = over(col, 1.0, 1.0, 1.0, tail_halo_a);
-            }
-
-            // 3. White outline halo around sphere (r = 17.8)
-            let dx = x - 32.0;
-            let dy = y - 32.0;
-            let dist = dx.hypot(dy);
-            let halo_a = 1.0 - smoothstep(17.2, 18.3, dist);
-            if halo_a > 0.001 {
-                col = over(col, 1.0, 1.0, 1.0, halo_a);
-            }
-
-            // 4. Colored yarn tail stroke
-            let tail_a = 1.0 - smoothstep(0.75, 1.5, tail_d);
-            if tail_a > 0.001 {
-                col = over(col, base_r, base_g, base_b, tail_a);
-            }
-
-            // 5. Spherical yarn ball body + rotating curved strands (r = 16.0)
-            let body_a = 1.0 - smoothstep(15.4, 16.5, dist);
-            if body_a > 0.001 {
-                // Subtle spherical shading
-                let hl = (1.0 - ((dx + 5.5).hypot(dy + 5.5) / 17.0).clamp(0.0, 1.0)).powf(2.0);
-                let rim = ((dist / 16.0).clamp(0.0, 1.0)).powf(2.6) * 0.16;
-                let mut br = (base_r * (1.0 - rim) + 0.16 * hl).min(1.0);
-                let mut bg = (base_g * (1.0 - rim) + 0.14 * hl).min(1.0);
-                let mut bb = (base_b * (1.0 - rim) + 0.14 * hl).min(1.0);
-
-                // Rotate local coords by -spin so strands spin with roll
-                let rx = dx * spin_c + dy * spin_s;
-                let ry = -dx * spin_s + dy * spin_c;
-
-                let mut strand = 0.0f32;
-                for &(gc, gs, n) in &groups {
-                    let gx = rx * gc + ry * gs;
-                    let gy = -rx * gs + ry * gc;
-                    // Arch curve approximating QPainterPath quadTo(-r, -(y-5)) -> (0, -(y+7)) -> (0.7r, -(y-3))
-                    let curve_off = (gx * gx) * 0.036 - gx * 0.08;
-                    for i in 0..n {
-                        let target_y = -(3.0 + i as f32 * 3.2) + curve_off;
-                        let d_line = (gy - target_y).abs();
-                        let s = 1.0 - smoothstep(0.35, 1.15, d_line);
-                        if s > strand {
-                            strand = s;
-                        }
-                    }
-                }
-                if strand > 0.001 {
-                    let mix = strand * 0.85;
-                    br = br * (1.0 - mix) + dark_r * mix;
-                    bg = bg * (1.0 - mix) + dark_g * mix;
-                    bb = bb * (1.0 - mix) + dark_b * mix;
-                }
-                col = over(col, br, bg, bb, body_a);
-            }
-
-            let idx = ((py * YARN_SZ + px) * 4) as usize;
-            let a = (col[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-            let r = ((col[0].clamp(0.0, 1.0) * 255.0).round() as u8).min(a);
-            let g = ((col[1].clamp(0.0, 1.0) * 255.0).round() as u8).min(a);
-            let b = ((col[2].clamp(0.0, 1.0) * 255.0).round() as u8).min(a);
-            dst[idx] = b;
-            dst[idx + 1] = g;
-            dst[idx + 2] = r;
-            dst[idx + 3] = a;
-        }
-    }
-}
-
 /// Returns `true` when the companion should automatically hide itself and restore the native
 /// cursor: exclusive/borderless fullscreen games on the cursor's current monitor, fullscreen
 /// video players, screen lock, or any app that hides the system cursor.
@@ -2873,7 +2701,7 @@ unsafe fn create_top_down_dib(
 
 fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<KWinEvent>) {
     let _timer_guard = WinTimerResGuard::enable_1ms();
-    let engine = cat_engine_new();
+    let mut engine = CatEngine::new();
     let mut overlay_gl = OverlayGl::init();
     let mut cursor_guard = SystemCursorGuard::new();
 
@@ -2911,7 +2739,6 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             std::ptr::null(),
         );
         if hwnd.is_null() {
-            cat_engine_free(engine);
             return;
         }
         disable_dwm_transitions(hwnd);
@@ -3041,11 +2868,11 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
 
             if let Some(json) = style_update {
                 if let Some(parsed) = style_from_json(&json) {
-                    current_style = parsed;
+                    current_style = parsed.clone();
                     style_rev = style_rev.wrapping_add(1);
-                }
-                if let Ok(cstr) = CString::new(json) {
-                    cat_engine_set_style_json(engine, cstr.as_ptr());
+                    engine.set_style(parsed);
+                } else {
+                    engine.set_style_json(&json);
                 }
             }
 
@@ -3054,18 +2881,15 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             let eff_size = (size_percent * dpi_scale).clamp(25.0, 250.0);
             if cfg_dirty || (eff_size - last_eff_size).abs() > 0.25 {
                 last_eff_size = eff_size;
-                cat_engine_set_config(
-                    engine,
-                    CatConfig {
-                        size_percent: eff_size,
-                        opacity,
-                        hide_pointer: hide_mode as u8,
-                        show_dot: if show_dot { 1 } else { 0 },
-                        hide_typing: if hide_typing { 1 } else { 0 },
-                        allow_sleep: if allow_sleep { 1 } else { 0 },
-                        toy,
-                    },
-                );
+                engine.set_config(CatConfig {
+                    size_percent: eff_size,
+                    opacity,
+                    hide_pointer: hide_mode as u8,
+                    show_dot: if show_dot { 1 } else { 0 },
+                    hide_typing: if hide_typing { 1 } else { 0 },
+                    allow_sleep: if allow_sleep { 1 } else { 0 },
+                    toy,
+                });
             }
 
             let vx = GetSystemMetrics(SM_XVIRTUALSCREEN) as f64;
@@ -3074,12 +2898,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(600) as f64;
 
             if yarn_toggle {
-                let ys = cat_engine_yarn_state(engine);
-                if ys.present != 0 {
-                    cat_engine_yarn_remove(engine);
-                } else {
-                    cat_engine_yarn_toss(engine, pt.x as f64, pt.y as f64, vx, vy, vx + vw, vy + vh);
-                }
+                engine.toggle_yarn(pt.x as f64, pt.y as f64, vx, vy, vx + vw, vy + vh);
             }
 
             let now_check = Instant::now();
@@ -3174,7 +2993,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 let _ = hs.middle_clicks.swap(0, Ordering::Relaxed);
                 let _ = hs.scroll_ticks.swap(0, Ordering::Relaxed);
                 let _ = hs.volume_events.swap(0, Ordering::Relaxed);
-                cat_engine_jump(engine, pt.x as f64, pt.y as f64);
+                engine.jump(pt.x as f64, pt.y as f64);
                 last_tick = now;
                 next_frame_at = now;
             }
@@ -3190,16 +3009,16 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             let m_clicks = hs.middle_clicks.swap(0, Ordering::Relaxed) as i32;
 
             // Keep multi-monitor virtual desktop bounds fresh and allow grabbing / dismissing the yarn ball
-            let ys_pre = cat_engine_yarn_state(engine);
+            let ys_pre = engine.yarn_state();
             if ys_pre.present != 0 {
-                cat_engine_yarn_set_bounds(engine, vx, vy, vx + vw, vy + vh);
+                engine.yarn_set_bounds(vx, vy, vx + vw, vy + vh);
                 if (l_clicks > 0 || r_clicks > 0)
-                    && cat_engine_yarn_hit_test(engine, pt.x as f64, pt.y as f64) != 0
+                    && engine.yarn_hit_test(pt.x as f64, pt.y as f64)
                 {
                     if l_clicks > 0 {
-                        cat_engine_yarn_grab(engine);
+                        engine.yarn_grab();
                     } else if r_clicks > 0 {
-                        cat_engine_yarn_remove(engine);
+                        engine.yarn_remove();
                     }
                 }
             }
@@ -3230,7 +3049,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 input.volume = 0.78;
             }
 
-            let frame = cat_engine_step(engine, dt, input);
+            let frame = engine.step(dt, input);
             if frame.cue >= 0 {
                 let _ = events_tx.send(KWinEvent::SoundCue(frame.cue, frame.animal as i32));
             }
@@ -3265,7 +3084,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                 // recreate it immediately once so the companion never vanishes.
                 let mut frame_rendered = overlay_gl.as_mut().is_some_and(|gl| {
                     gl.render_frame(
-                        engine,
+                        &engine,
                         &frame,
                         win_left as f32,
                         win_top as f32,
@@ -3283,7 +3102,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                     last_gl_retry = now;
                     frame_rendered = overlay_gl.as_mut().is_some_and(|gl| {
                         gl.render_frame(
-                            engine,
+                            &engine,
                             &frame,
                             win_left as f32,
                             win_top as f32,
@@ -3304,7 +3123,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                     // of the OpenGL render before committing to DWM!
                     if frame.is_picture != 0 || frame.fx_active != 0 {
                         fx_2d.paint_all(
-                            engine,
+                            &engine,
                             &frame,
                             &current_style,
                             &says_text,
@@ -3369,7 +3188,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             }
 
             // Update interactive desktop yarn ball layered window
-            let ys = cat_engine_yarn_state(engine);
+            let ys = engine.yarn_state();
             if ys.present != 0 && !yarn_hwnd.is_null() && !yarn_bits.is_null() {
                 if !yarn_visible
                     || last_yarn_red != look_red
@@ -3449,7 +3268,4 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
     }
 
     drop(cursor_guard);
-    unsafe {
-        cat_engine_free(engine);
-    }
 }

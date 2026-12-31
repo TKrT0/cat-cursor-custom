@@ -177,12 +177,20 @@ void CatInputSpy::tabletToolButtonEvent(TabletToolButtonEvent *event)
 
 // ---- CatCursorEffect ----
 
+static_assert(sizeof(CatPrim) == 80, "CatPrim FFI layout mismatch");
+static_assert(sizeof(CatUniforms) == 256, "CatUniforms FFI layout mismatch");
+static_assert(sizeof(CatSpark) == 48, "CatSpark FFI layout mismatch");
+
 CatCursorEffect::CatCursorEffect()
 {
     m_sparkVerts.reserve(256 * 6);
     m_clock.start();
     m_lastStepNs = m_clock.nsecsElapsed();
 
+    if (cat_engine_abi_version() != CATCURSOR_ABI_VERSION) {
+        qWarning("CatCursorEffect: ABI mismatch between C++ plugin (%u) and libcatcursor_core (%u)",
+                 CATCURSOR_ABI_VERSION, cat_engine_abi_version());
+    }
     m_engine = cat_engine_new();
     m_config = CatConfig{
         .size_percent = 72.0,
@@ -710,21 +718,15 @@ void CatCursorEffect::scheduleRepaint()
 
     // Tight dirty bounding box — never repaints the full screen
     RectF current;
-    if (m_frame.alpha > 0.005f) {
-        current = RectF(m_frame.quad_left - 6.0, m_frame.quad_top - 6.0,
-                        m_frame.quad_width + 12.0, m_frame.quad_height + 12.0);
-        if (m_frame.show_dot != 0 && m_cursorHiddenByUs) {
-            current = current.united(RectF(m_pointerPos.x() - 16.0, m_pointerPos.y() - 16.0, 32.0, 32.0));
-        }
-        if (m_frame.spark_count > 0) {
-            const RectF sb(m_frame.spark_bounds[0] - 4.0,
-                           m_frame.spark_bounds[1] - 4.0,
-                           (m_frame.spark_bounds[2] - m_frame.spark_bounds[0]) + 8.0,
-                           (m_frame.spark_bounds[3] - m_frame.spark_bounds[1]) + 8.0);
-            if (!sb.isEmpty()) {
-                current = current.united(sb);
-            }
-        }
+    if (m_frame.dirty_rect[2] > m_frame.dirty_rect[0] && m_frame.dirty_rect[3] > m_frame.dirty_rect[1]) {
+        current = RectF(m_frame.dirty_rect[0],
+                        m_frame.dirty_rect[1],
+                        m_frame.dirty_rect[2] - m_frame.dirty_rect[0],
+                        m_frame.dirty_rect[3] - m_frame.dirty_rect[1]);
+    }
+    if (m_frame.alpha > 0.005f && m_frame.show_dot != 0 && m_cursorHiddenByUs) {
+        const RectF dotR(m_pointerPos.x() - 16.0, m_pointerPos.y() - 16.0, 32.0, 32.0);
+        current = current.isEmpty() ? dotR : current.united(dotR);
     }
     if (m_yarn.present != 0) {
         const RectF yr(m_yarn.x - 36.0, m_yarn.y - 36.0, 72.0, 72.0);

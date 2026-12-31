@@ -13,7 +13,5 @@ pub mod kwin;
 pub mod layer;
 pub mod tray;
 
-pub use backend::{
-    handle_single_instance, KWinBridge as PlatformBridge, KWinEvent as PlatformEvent,
-};
-pub use tray::{TrayCommand, TrayController, TraySnapshot};
+pub use backend::{handle_single_instance, KWinBridge as PlatformBridge};
+pub use tray::TrayController;

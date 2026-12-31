@@ -25,14 +25,7 @@ const APP_BUS: &str = "org.kde.CatCursorApp";
 const APP_PATH: &str = "/App";
 const APP_IFACE: &str = "org.kde.CatCursorApp";
 
-#[derive(Clone, Debug)]
-pub enum KWinEvent {
-    SoundCue(i32, i32),
-    ActivateWindow,
-    QuitApp,
-    ToggleGlobalShortcut,
-    ToggleYarn,
-}
+pub use crate::platform::PlatformEvent as KWinEvent;
 
 struct AppInstanceIface {
     tx: Sender<KWinEvent>,

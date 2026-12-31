@@ -281,3 +281,45 @@ pub fn set_autostart_enabled(enabled: bool) {
         RegCloseKey(hkey);
     }
 }
+
+#[cfg(target_os = "macos")]
+fn launch_agent_path() -> PathBuf {
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Library")
+        .join("LaunchAgents")
+        .join("com.catcursor.studio.plist")
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_autostart_enabled() -> bool {
+    launch_agent_path().exists()
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_autostart_enabled(enabled: bool) {
+    let path = launch_agent_path();
+    if enabled {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let exe = std::env::current_exe()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| "/Applications/Cat Cursor.app/Contents/MacOS/cat-cursor".into());
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+<plist version=\"1.0\">\n\
+<dict>\n\
+  <key>Label</key><string>com.catcursor.studio</string>\n\
+  <key>ProgramArguments</key>\n\
+  <array><string>{exe}</string><string>--background</string></array>\n\
+  <key>RunAtLoad</key><true/>\n\
+</dict>\n\
+</plist>\n"
+        );
+        let _ = fs::write(path, plist);
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}

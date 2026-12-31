@@ -1,8 +1,8 @@
 [package]
 name = "catcursor-core"
 version = "0.1.0"
-edition = "2021"
-description = "Core animation, rig, follower, toys, and powers engine for Cat Cursor Linux"
+edition = "2024"
+description = "Cross-platform core animation, rig, follower, toys, and powers engine for Cat Cursor"
 
 [lib]
 name = "catcursor_core"

@@ -1,6 +1,7 @@
 //! Linux compositor backend router: automatically selects `wlr-layer-shell` (Hyprland,
 //! Sway, Niri, River, etc.) or KDE Plasma 6 KWin D-Bus (`kwin.rs`) at runtime.
 
+use crate::platform::{DesktopBackend, PlatformEvent};
 #[cfg(feature = "kwin")]
 use super::kwin as kwin_dbus;
 #[cfg(feature = "layer-shell")]
@@ -8,7 +9,8 @@ use super::layer;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
-pub use super::kwin::{handle_single_instance, KWinEvent};
+pub use super::kwin::handle_single_instance;
+pub type KWinEvent = PlatformEvent;
 
 enum LinuxBackend {
     #[cfg(feature = "layer-shell")]
@@ -218,4 +220,25 @@ impl KWinBridge {
             LinuxBackend::KWin(b) => b.trigger_meow(loudness),
         }
     }
+}
+
+impl DesktopBackend for KWinBridge {
+    fn is_effect_loaded(&self) -> bool { Self::is_effect_loaded(self) }
+    fn debug_state(&self) -> String { Self::debug_state(self) }
+    fn load_effect(&self) -> bool { Self::load_effect(self) }
+    fn unload_effect(&self) { Self::unload_effect(self) }
+    fn set_enabled(&self, enabled: bool) { Self::set_enabled(self, enabled) }
+    fn set_style_json(&self, json: &str) { Self::set_style_json(self, json) }
+    fn set_says_text(&self, says: &str) { Self::set_says_text(self, says) }
+    fn set_size(&self, percent: f64) { Self::set_size(self, percent) }
+    fn set_opacity(&self, opacity: f64) { Self::set_opacity(self, opacity) }
+    fn set_hide_pointer_mode(&self, mode: i32) { Self::set_hide_pointer_mode(self, mode) }
+    fn set_show_dot(&self, show: bool) { Self::set_show_dot(self, show) }
+    fn set_hide_typing(&self, hide: bool) { Self::set_hide_typing(self, hide) }
+    fn set_allow_sleep(&self, allow: bool) { Self::set_allow_sleep(self, allow) }
+    fn set_window_reactions(&self, enabled: bool) { Self::set_window_reactions(self, enabled) }
+    fn set_toy(&self, toy_id: u32) { Self::set_toy(self, toy_id) }
+    fn set_look_red(&self, red: bool) { Self::set_look_red(self, red) }
+    fn toggle_yarn(&self) { Self::toggle_yarn(self) }
+    fn trigger_meow(&self, loudness: f64) { Self::trigger_meow(self, loudness) }
 }

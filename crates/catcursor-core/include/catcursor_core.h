@@ -7,6 +7,8 @@
 extern "C" {
 #endif
 
+#define CATCURSOR_ABI_VERSION 2u
+
 typedef struct CatEngine CatEngine;
 
 typedef struct CatPrim {
@@ -97,6 +99,15 @@ typedef struct CatYarnState {
     double spin;
 } CatYarnState;
 
+typedef struct CatMonitorRect {
+    double x;
+    double y;
+    double width;
+    double height;
+    float scale;
+    uint32_t _pad;
+} CatMonitorRect;
+
 typedef struct CatStickerTransform {
     float x;
     float y;
@@ -133,15 +144,19 @@ typedef struct CatFrameOut {
     float accent_rgba[4];
     float canvas_bounds[4];
     float spark_bounds[4];
+    float dirty_rect[4];
     uint32_t prim_count;
     uint32_t spark_count;
     uint32_t want_fps;
 } CatFrameOut;
 
+uint32_t cat_engine_abi_version(void);
 CatEngine *cat_engine_new(void);
 void cat_engine_free(CatEngine *engine);
 void cat_engine_jump(CatEngine *engine, double screen_x, double screen_y);
 void cat_engine_set_config(CatEngine *engine, CatConfig cfg);
+void cat_engine_set_max_fps(CatEngine *engine, uint32_t max_fps);
+void cat_engine_set_monitors(CatEngine *engine, const CatMonitorRect *monitors, size_t count);
 uint32_t cat_engine_style_count(const CatEngine *engine);
 size_t cat_engine_get_builtin_json(const CatEngine *engine, uint32_t idx, char *buf, size_t buf_len);
 size_t cat_engine_get_style_json(const CatEngine *engine, char *buf, size_t buf_len);

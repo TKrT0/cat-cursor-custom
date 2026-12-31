@@ -7,13 +7,7 @@ use super::LayerConfig;
 use super::super::evdev_input::EvdevSpy;
 use super::super::hyprland_ipc::CursorProvider;
 use super::super::kwin::KWinEvent;
-use catcursor_core::ffi::{
-    cat_engine_free, cat_engine_jump, cat_engine_new, cat_engine_set_config,
-    cat_engine_set_style_json, cat_engine_step, cat_engine_yarn_grab, cat_engine_yarn_hit_test,
-    cat_engine_yarn_remove, cat_engine_yarn_set_bounds, cat_engine_yarn_state, cat_engine_yarn_toss,
-    CatConfig, CatMouseInput,
-};
-use std::ffi::CString;
+use catcursor_core::engine::{CatConfig, CatEngine, CatMouseInput, MonitorRect};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -57,20 +51,16 @@ pub(super) fn run_layer_overlay_loop(
         return;
     };
 
-    let engine = cat_engine_new();
-    if engine.is_null() {
-        return;
-    }
+    let mut engine = CatEngine::new();
     let evdev = EvdevSpy::start();
     ready.store(true, Ordering::Relaxed);
 
     let mut last_cursor = provider.poll_cursor().unwrap_or((640.0, 480.0));
-    unsafe {
-        cat_engine_jump(engine, last_cursor.0, last_cursor.1);
-    }
+    engine.jump(last_cursor.0, last_cursor.1);
 
     let start_time = Instant::now();
     let mut last_tick = Instant::now();
+    let mut monitors_buf: Vec<MonitorRect> = Vec::with_capacity(4);
 
     while running.load(Ordering::Relaxed) {
         let frame_start = Instant::now();
@@ -82,8 +72,9 @@ pub(super) fn run_layer_overlay_loop(
         let _ = queue.dispatch_pending(&mut wl_state);
         wl_state.ensure_layer_surfaces(&qh);
 
-        // Sync monitor coordinates from Hyprland IPC when available
+        // Sync exact multi-monitor topology from Hyprland IPC / wl_output
         let (mut vx0, mut vy0, mut vx1, mut vy1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        monitors_buf.clear();
         for out in &mut wl_state.outputs {
             if let Some(g) = provider.monitor_geometry(&out.name) {
                 out.logical_x = g.x;
@@ -96,17 +87,20 @@ pub(super) fn run_layer_overlay_loop(
             vy0 = vy0.min(oy);
             vx1 = vx1.max(ox + ow);
             vy1 = vy1.max(oy + oh);
-        }
-        if vx0 < vx1 && vy0 < vy1 {
-            unsafe {
-                cat_engine_yarn_set_bounds(
-                    engine,
-                    vx0 as f64,
-                    vy0 as f64,
-                    (vx1 - vx0) as f64,
-                    (vy1 - vy0) as f64,
-                );
+            if ow > 64 && oh > 64 {
+                monitors_buf.push(MonitorRect::new(
+                    ox as f64,
+                    oy as f64,
+                    ow as f64,
+                    oh as f64,
+                    out.scale.max(1) as f32,
+                ));
             }
+        }
+        if !monitors_buf.is_empty() {
+            engine.set_monitors(&monitors_buf);
+        } else if vx0 < vx1 && vy0 < vy1 {
+            engine.yarn_set_bounds(vx0 as f64, vy0 as f64, vx1 as f64, vy1 as f64);
         }
 
         let (snap, pending_yarn, pending_meow) = {
@@ -115,28 +109,19 @@ pub(super) fn run_layer_overlay_loop(
             let meow = c.pending_meow.take();
             if c.style_dirty {
                 c.style_dirty = false;
-                if let Ok(cs) = CString::new(c.style_json.as_str()) {
-                    unsafe {
-                        cat_engine_set_style_json(engine, cs.as_ptr());
-                    }
-                }
+                engine.set_style_json(&c.style_json);
             }
             if c.config_dirty {
                 c.config_dirty = false;
-                unsafe {
-                    cat_engine_set_config(
-                        engine,
-                        CatConfig {
-                            size_percent: c.size_percent,
-                            opacity: c.opacity,
-                            hide_pointer: c.hide_pointer_mode.clamp(0, 2) as u8,
-                            show_dot: u8::from(c.show_dot),
-                            hide_typing: u8::from(c.hide_typing),
-                            allow_sleep: u8::from(c.allow_sleep),
-                            toy: c.toy,
-                        },
-                    );
-                }
+                engine.set_config(CatConfig {
+                    size_percent: c.size_percent,
+                    opacity: c.opacity,
+                    hide_pointer: c.hide_pointer_mode.clamp(0, 2) as u8,
+                    show_dot: u8::from(c.show_dot),
+                    hide_typing: u8::from(c.hide_typing),
+                    allow_sleep: u8::from(c.allow_sleep),
+                    toy: c.toy,
+                });
             }
             (c.clone(), yarn_t, meow)
         };
@@ -156,27 +141,12 @@ pub(super) fn run_layer_overlay_loop(
         }
 
         if pending_yarn {
-            unsafe {
-                let ys = cat_engine_yarn_state(engine);
-                if ys.present != 0 {
-                    cat_engine_yarn_remove(engine);
-                } else {
-                    let (bw, bh) = if vx0 < vx1 && vy0 < vy1 {
-                        ((vx1 - vx0) as f64, (vy1 - vy0) as f64)
-                    } else {
-                        (1920.0, 1080.0)
-                    };
-                    cat_engine_yarn_toss(
-                        engine,
-                        last_cursor.0,
-                        last_cursor.1,
-                        vx0.min(0) as f64,
-                        vy0.min(0) as f64,
-                        bw,
-                        bh,
-                    );
-                }
-            }
+            let (l, t, r, b) = if vx0 < vx1 && vy0 < vy1 {
+                (vx0 as f64, vy0 as f64, vx1 as f64, vy1 as f64)
+            } else {
+                (0.0, 0.0, 1920.0, 1080.0)
+            };
+            engine.toggle_yarn(last_cursor.0, last_cursor.1, l, t, r, b);
         }
 
         let now = Instant::now();
@@ -191,12 +161,8 @@ pub(super) fn run_layer_overlay_loop(
         };
 
         let ev_snap = evdev.take_snapshot();
-        if ev_snap.left_clicks > 0 {
-            unsafe {
-                if cat_engine_yarn_hit_test(engine, last_cursor.0, last_cursor.1) != 0 {
-                    cat_engine_yarn_grab(engine);
-                }
-            }
+        if ev_snap.left_clicks > 0 && engine.yarn_hit_test(last_cursor.0, last_cursor.1) {
+            engine.yarn_grab();
         }
 
         let input = CatMouseInput {
@@ -216,7 +182,7 @@ pub(super) fn run_layer_overlay_loop(
             ..Default::default()
         };
 
-        let frame = unsafe { cat_engine_step(engine, dt, input) };
+        let frame = engine.step(dt, input);
         if frame.cue >= 0 {
             let _ = events_tx.send(KWinEvent::SoundCue(frame.cue, frame.animal as i32));
         }
@@ -232,13 +198,14 @@ pub(super) fn run_layer_overlay_loop(
             }
             gl.render_output(
                 out,
-                engine,
+                &engine,
                 &frame,
                 &mut fx,
                 &snap.picture_path,
                 last_cursor.0 as f32,
                 last_cursor.1 as f32,
                 draw_dot,
+                snap.look_red,
                 opacity,
                 elapsed,
             );
@@ -258,7 +225,4 @@ pub(super) fn run_layer_overlay_loop(
         out.detach_and_release_egl(&gl.egl_inst, gl.display);
     }
     let _ = conn.flush();
-    unsafe {
-        cat_engine_free(engine);
-    }
 }
