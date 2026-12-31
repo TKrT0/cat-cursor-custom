@@ -23,8 +23,8 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreateBitmap, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC,
-    DeleteObject, DrawTextW, EndPaint, GetDC, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow,
-    ReleaseDC, SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER,
+    DeleteObject, DrawTextW, EndPaint, GdiFlush, GetDC, GetMonitorInfoW, MonitorFromPoint,
+    MonitorFromWindow, ReleaseDC, SelectObject, SetBkMode, SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER,
     ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, CLIP_DEFAULT_PRECIS,
     DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_NOPREFIX,
     DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, HBITMAP, HDC, HFONT, HMONITOR, MONITORINFO,
@@ -52,8 +52,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyCursor, DestroyWindow, DispatchMessageW, FindWindowW, GetAncestor, GetClassNameW,
     GetCursorInfo, GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow,
     GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PeekMessageW,
-    PostMessageW, PostThreadMessageW, RegisterClassW, SetSystemCursor, SetWindowPos,
-    SetWindowsHookExW, ShowWindow, SystemParametersInfoW, TranslateMessage, UnhookWindowsHookEx,
+    PostMessageW, PostThreadMessageW, RegisterClassW, SetSystemCursor, SetWindowLongW,
+    SetWindowPos, SetWindowsHookExW, ShowWindow, SystemParametersInfoW, TranslateMessage,
+    UnhookWindowsHookEx,
     UpdateLayeredWindow, WindowFromPoint, CURSORINFO, CURSOR_SHOWING, EVENT_SYSTEM_MINIMIZEEND,
     EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GA_ROOT,
     GWL_EXSTYLE, GW_HWNDPREV, HCURSOR, HHOOK, HTTRANSPARENT, HWND_TOPMOST, ICONINFO,
@@ -71,6 +72,7 @@ const MAX_OVERLAY_W: i32 = 1280;
 const MAX_OVERLAY_H: i32 = 1280;
 const YARN_SZ: i32 = 64;
 const MAX_SPARKS: usize = 512;
+const WS_EX_NOREDIRECTIONBITMAP: u32 = 0x0020_0000;
 const IPC_CLASS: &str = "CatCursorIPCWindow";
 const WM_IPC_ACTIVATE: u32 = WM_USER + 101;
 const WM_IPC_QUIT: u32 = WM_USER + 102;
@@ -236,9 +238,23 @@ fn compute_overlay_rect(
         y1 = y0 + MAX_OVERLAY_H;
     }
 
-    let w = (x1 - x0).clamp(16, MAX_OVERLAY_W);
-    let h = (y1 - y0).clamp(16, MAX_OVERLAY_H);
-    (x0, y0, w, h)
+    let raw_w = (x1 - x0).clamp(16, MAX_OVERLAY_W);
+    let raw_h = (y1 - y0).clamp(16, MAX_OVERLAY_H);
+    // Quantize overlay dimensions into stable buckets (minimum 384px so normal walking,
+    // running, speech bubbles, and dizzy stars never trigger a swapchain resize).
+    let quantize = |n: i32, max_n: i32| -> i32 {
+        for &b in &[384, 640, 960] {
+            if n <= b {
+                return b.min(max_n);
+            }
+        }
+        max_n
+    };
+    let w = quantize(raw_w, MAX_OVERLAY_W);
+    let h = quantize(raw_h, MAX_OVERLAY_H);
+    let cx = (x0 + x1) / 2;
+    let cy = (y0 + y1) / 2;
+    (cx - w / 2, cy - h / 2, w, h)
 }
 
 /// Drains any leftover `WM_QUIT` messages from the calling thread's Win32 message queue after
@@ -343,22 +359,6 @@ unsafe fn disable_dwm_transitions(hwnd: HWND) {
                     3,
                     &val as *const i32 as *const core::ffi::c_void,
                     std::mem::size_of::<i32>() as u32,
-                );
-                // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_DONOTROUND = 1
-                let no_round: u32 = 1;
-                let _ = set_attr(
-                    hwnd,
-                    33,
-                    &no_round as *const u32 as *const core::ffi::c_void,
-                    std::mem::size_of::<u32>() as u32,
-                );
-                // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE
-                let no_border: u32 = 0xFFFF_FFFE;
-                let _ = set_attr(
-                    hwnd,
-                    34,
-                    &no_border as *const u32 as *const core::ffi::c_void,
-                    std::mem::size_of::<u32>() as u32,
                 );
             }
         }
@@ -1130,7 +1130,204 @@ impl Drop for SystemCursorGuard {
 }
 
 // ============================================================================
-// Overlay WGL Offscreen Renderer -> Win32 Per-Pixel Alpha UpdateLayeredWindow
+// Native Windows 10/11 DirectComposition Presenter (WS_EX_NOREDIRECTIONBITMAP)
+// Bypasses legacy GDI UpdateLayeredWindow redirection bitmaps completely so
+// Windows 11 DWM / MPO / WinUI transitions can NEVER turn the overlay into an
+// opaque black or white rectangle.
+// ============================================================================
+
+struct DCompPresenter {
+    device: windows::Win32::Graphics::Direct3D11::ID3D11Device,
+    factory: windows::Win32::Graphics::Dxgi::IDXGIFactory2,
+    context: windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
+    dcomp: windows::Win32::Graphics::DirectComposition::IDCompositionDevice,
+    _target: windows::Win32::Graphics::DirectComposition::IDCompositionTarget,
+    visual: windows::Win32::Graphics::DirectComposition::IDCompositionVisual,
+    swap_chain: windows::Win32::Graphics::Dxgi::IDXGISwapChain1,
+    w: i32,
+    h: i32,
+}
+
+impl DCompPresenter {
+    fn new(hwnd: HWND, init_w: i32, init_h: i32) -> Option<Self> {
+        use windows::core::Interface;
+        use windows::Win32::Foundation::HWND as WinHwnd;
+        use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+        use windows::Win32::Graphics::Direct3D11::{
+            D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            D3D11_SDK_VERSION,
+        };
+        use windows::Win32::Graphics::DirectComposition::{
+            DCompositionCreateDevice, IDCompositionDevice,
+        };
+        use windows::Win32::Graphics::Dxgi::Common::{
+            DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
+        };
+        use windows::Win32::Graphics::Dxgi::{
+            IDXGIDevice, IDXGIFactory2, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
+            DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        };
+
+        unsafe {
+            let mut dev: Option<ID3D11Device> = None;
+            let mut ctx: Option<ID3D11DeviceContext> = None;
+            let hr = D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                windows::Win32::Foundation::HMODULE(std::ptr::null_mut()),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut dev),
+                None,
+                Some(&mut ctx),
+            );
+            if hr.is_err() {
+                D3D11CreateDevice(
+                    None,
+                    D3D_DRIVER_TYPE_WARP,
+                    windows::Win32::Foundation::HMODULE(std::ptr::null_mut()),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&mut dev),
+                    None,
+                    Some(&mut ctx),
+                )
+                .ok()?;
+            }
+            let device = dev?;
+            let context = ctx?;
+            let dxgi_device: IDXGIDevice = device.cast().ok()?;
+            let adapter = dxgi_device.GetAdapter().ok()?;
+            let factory: IDXGIFactory2 = adapter.GetParent().ok()?;
+
+            let desc = DXGI_SWAP_CHAIN_DESC1 {
+                Width: init_w.max(16) as u32,
+                Height: init_h.max(16) as u32,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                Stereo: false.into(),
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount: 2,
+                Scaling: DXGI_SCALING_STRETCH,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                Flags: 0,
+            };
+            let swap_chain = factory
+                .CreateSwapChainForComposition(&device, &desc, None)
+                .ok()?;
+
+            let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi_device).ok()?;
+            let target = dcomp.CreateTargetForHwnd(WinHwnd(hwnd), true).ok()?;
+            let visual = dcomp.CreateVisual().ok()?;
+            visual.SetContent(&swap_chain).ok()?;
+            target.SetRoot(&visual).ok()?;
+            dcomp.Commit().ok()?;
+
+            Some(Self {
+                device,
+                factory,
+                context,
+                dcomp,
+                _target: target,
+                visual,
+                swap_chain,
+                w: init_w.max(16),
+                h: init_h.max(16),
+            })
+        }
+    }
+
+    fn present(&mut self, w: i32, h: i32, src_bgra: &[u8], src_stride_bytes: u32) -> bool {
+        use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
+        use windows::Win32::Graphics::Dxgi::Common::{
+            DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
+        };
+        use windows::Win32::Graphics::Dxgi::{
+            DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
+            DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        };
+
+        let w = w.clamp(16, MAX_OVERLAY_W);
+        let h = h.clamp(16, MAX_OVERLAY_H);
+        unsafe {
+            let mut resized = false;
+            if w != self.w || h != self.h {
+                self.context.ClearState();
+                self.context.Flush();
+                let ok = self
+                    .swap_chain
+                    .ResizeBuffers(
+                        2,
+                        w as u32,
+                        h as u32,
+                        DXGI_FORMAT_B8G8R8A8_UNORM,
+                        DXGI_SWAP_CHAIN_FLAG(0),
+                    )
+                    .is_ok();
+                if !ok {
+                    // Fallback: recreate composition swapchain cleanly at the new bucket size
+                    let desc = DXGI_SWAP_CHAIN_DESC1 {
+                        Width: w as u32,
+                        Height: h as u32,
+                        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                        Stereo: false.into(),
+                        SampleDesc: DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                        BufferCount: 2,
+                        Scaling: DXGI_SCALING_STRETCH,
+                        SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+                        AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                        Flags: 0,
+                    };
+                    let Ok(new_sc) =
+                        self.factory
+                            .CreateSwapChainForComposition(&self.device, &desc, None)
+                    else {
+                        return false;
+                    };
+                    if self.visual.SetContent(&new_sc).is_err() {
+                        return false;
+                    }
+                    self.swap_chain = new_sc;
+                }
+                self.w = w;
+                self.h = h;
+                resized = true;
+            }
+            let Ok(backbuf) = self.swap_chain.GetBuffer::<ID3D11Texture2D>(0) else {
+                return false;
+            };
+            self.context.UpdateSubresource(
+                &backbuf,
+                0,
+                None,
+                src_bgra.as_ptr() as *const core::ffi::c_void,
+                src_stride_bytes,
+                0,
+            );
+            drop(backbuf);
+            if self.swap_chain.Present(0, DXGI_PRESENT(0)).is_err() {
+                return false;
+            }
+            if resized {
+                let _ = self.dcomp.Commit();
+            }
+            true
+        }
+    }
+}
+
+// ============================================================================
+// Overlay WGL Offscreen Renderer -> DirectComposition / UpdateLayeredWindow
 // ============================================================================
 
 struct OverlayGl {
@@ -2967,10 +3164,16 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         };
         RegisterClassW(&wc);
 
-        let ex_style =
+        let legacy_ex_style =
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let dcomp_ex_style = WS_EX_LAYERED
+            | WS_EX_NOREDIRECTIONBITMAP
+            | WS_EX_TRANSPARENT
+            | WS_EX_TOPMOST
+            | WS_EX_TOOLWINDOW
+            | WS_EX_NOACTIVATE;
         let hwnd = CreateWindowExW(
-            ex_style,
+            dcomp_ex_style,
             cls.as_ptr(),
             cls.as_ptr(),
             WS_POPUP,
@@ -2988,9 +3191,14 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
             return;
         }
         disable_dwm_transitions(hwnd);
+        let mut dcomp = DCompPresenter::new(hwnd, 384, 384);
+        if dcomp.is_none() {
+            // Fallback to legacy WS_EX_LAYERED if DirectComposition is unavailable
+            let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, legacy_ex_style as i32);
+        }
 
         let yarn_hwnd = CreateWindowExW(
-            ex_style,
+            legacy_ex_style,
             cls.as_ptr(),
             cls.as_ptr(),
             WS_POPUP,
@@ -3031,6 +3239,7 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
         let mut was_active = false;
         let mut visible = false;
         let mut yarn_visible = false;
+        let mut last_fg_hwnd: HWND = std::ptr::null_mut();
         let mut last_yarn_spin = f64::NAN;
         let mut last_yarn_red = true;
         let mut last_eff_size = -1.0f64;
@@ -3389,27 +3598,59 @@ fn run_win_overlay_loop(state: Arc<Mutex<WinOverlayConfig>>, events_tx: Sender<K
                             slice,
                         );
                     }
-                    let win_pos = POINT {
-                        x: win_left,
-                        y: win_top,
-                    };
-                    let sz = SIZE {
-                        cx: draw_w,
-                        cy: draw_h,
-                    };
-                    if UpdateLayeredWindow(
-                        hwnd,
-                        screen_dc,
-                        &win_pos,
-                        &sz,
-                        mem_dc,
-                        &src_pos,
-                        0 as COLORREF,
-                        &blend,
-                        ULW_ALPHA,
-                    ) != 0
-                    {
-                        rendered_ok = true;
+                    if let Some(ref mut dc) = dcomp {
+                        if dc.present(draw_w, draw_h, slice, (MAX_OVERLAY_W * 4) as u32) {
+                            let mut swp_flags =
+                                SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING;
+                            if !visible {
+                                swp_flags |= SWP_SHOWWINDOW;
+                            }
+                            let _ = SetWindowPos(
+                                hwnd,
+                                HWND_TOPMOST,
+                                win_left,
+                                win_top,
+                                draw_w,
+                                draw_h,
+                                swp_flags,
+                            );
+                            visible = true;
+                            rendered_ok = true;
+                        }
+                    } else {
+                        let cur_fg = GetForegroundWindow();
+                        if !visible || cur_fg != last_fg_hwnd {
+                            last_fg_hwnd = cur_fg;
+                            let _ = SetWindowLongW(
+                                hwnd,
+                                GWL_EXSTYLE,
+                                (legacy_ex_style & !WS_EX_LAYERED) as i32,
+                            );
+                            let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, legacy_ex_style as i32);
+                        }
+                        let _ = GdiFlush();
+                        let win_pos = POINT {
+                            x: win_left,
+                            y: win_top,
+                        };
+                        let sz = SIZE {
+                            cx: draw_w,
+                            cy: draw_h,
+                        };
+                        if UpdateLayeredWindow(
+                            hwnd,
+                            screen_dc,
+                            &win_pos,
+                            &sz,
+                            mem_dc,
+                            &src_pos,
+                            0 as COLORREF,
+                            &blend,
+                            ULW_ALPHA,
+                        ) != 0
+                        {
+                            rendered_ok = true;
+                        }
                     }
                 }
             }

@@ -792,6 +792,7 @@ dependencies = [
  "wayland-client",
  "wayland-egl",
  "wayland-protocols-wlr",
+ "windows 0.61.3",
  "windows-sys 0.59.0",
  "zbus",
 ]
