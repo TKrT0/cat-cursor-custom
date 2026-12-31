@@ -31,10 +31,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetCursorPos, GetMessageW, IsWindowVisible, LoadCursorW, PostMessageW,
     RegisterClassW, SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
     HICON, HWND_TOPMOST, ICONINFO, IDC_ARROW, IDC_HAND, MSG, SWP_SHOWWINDOW, SW_HIDE, WA_INACTIVE,
-    WM_ACTIVATE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSELEAVE,
-    WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_USER, WNDCLASSW, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    WM_ACTIVATE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_MBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
+    WM_RBUTTONUP, WM_SETCURSOR, WM_USER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
+
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
 const WM_TRAY_CALLBACK: u32 = WM_USER + 201;
 const WM_TRAY_REFRESH: u32 = WM_USER + 202;
@@ -197,23 +198,23 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 fn compute_quick_styles(snap: &TraySnapshot) -> Vec<Style> {
-    let builtins = builtin_styles();
-    let mut out: Vec<Style> = Vec::with_capacity(5);
-    let preferred = ["midnight", "marmalade", "tuxedo", "calico", "siamese"];
-    let mut push_unique = |st: Style| {
+    fn push_unique(out: &mut Vec<Style>, st: Style) {
         if out.len() < 5 && !out.iter().any(|e| e.id == st.id) {
             out.push(st);
         }
-    };
+    }
+    let builtins = builtin_styles();
+    let mut out: Vec<Style> = Vec::with_capacity(5);
+    let preferred = ["midnight", "marmalade", "tuxedo", "calico", "siamese"];
 
     // Always keep current style visible in the 5-slot strip
     let cur_in_preferred = preferred.iter().any(|id| *id == snap.current_style.id);
     if !cur_in_preferred {
-        push_unique(snap.current_style.clone());
+        push_unique(&mut out, snap.current_style.clone());
     }
     for pid in preferred {
         if let Some(st) = builtins.iter().find(|s| s.id == pid) {
-            push_unique(st.clone());
+            push_unique(&mut out, st.clone());
         }
     }
     for (id, _) in &snap.all_styles {
@@ -221,7 +222,7 @@ fn compute_quick_styles(snap: &TraySnapshot) -> Vec<Style> {
             break;
         }
         if let Some(st) = builtins.iter().find(|s| &s.id == id) {
-            push_unique(st.clone());
+            push_unique(&mut out, st.clone());
         }
     }
     out
