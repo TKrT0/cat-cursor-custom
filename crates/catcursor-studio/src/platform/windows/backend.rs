@@ -390,7 +390,6 @@ fn is_windows_shell_overlay_class(cls: &str) -> bool {
             | "NotifyIconOverflowWindow"
             | "TopLevelWindowForOverflowXamlIsland"
             | "XamlExplorerHostIslandWindow"
-            | "Windows.UI.Core.CoreWindow"
             | "MultitaskingViewFrame"
             | "TaskManagerWindow"
             | "MSTaskSwWClass"

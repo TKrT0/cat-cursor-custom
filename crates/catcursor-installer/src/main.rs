@@ -248,6 +248,18 @@ fn run_install(install_dir: PathBuf, autostart: bool, desktop_icon: bool, state:
         run_hidden("reg.exe", &["delete", run_key, "/v", "CatCursor", "/f"]);
     }
 
+    // Remove any legacy Inno Setup uninstall entry & files so Apps & Features uses our dark uninstaller
+    run_hidden(
+        "reg.exe",
+        &[
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8D4A2A3B-5C8C-4F55-9301-C47C0B50A001}_is1",
+            "/f",
+        ],
+    );
+    let _ = std::fs::remove_file(install_dir.join("unins000.exe"));
+    let _ = std::fs::remove_file(install_dir.join("unins000.dat"));
+
     let unins_key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CatCursor";
     let unins_cmd = format!("\"{}\" --uninstall", setup_dst.display());
     let ico_str = ico_dst.to_string_lossy().to_string();
@@ -288,11 +300,21 @@ fn run_uninstall(install_dir: PathBuf, state: Arc<Mutex<InstallState>>) {
     }
     run_hidden("reg.exe", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "CatCursor", "/f"]);
     run_hidden("reg.exe", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CatCursor", "/f"]);
+    run_hidden(
+        "reg.exe",
+        &[
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8D4A2A3B-5C8C-4F55-9301-C47C0B50A001}_is1",
+            "/f",
+        ],
+    );
 
     set_progress(&state, 0.80, "Removing application files...");
     let _ = std::fs::remove_file(install_dir.join("cat-cursor.exe"));
     let _ = std::fs::remove_file(install_dir.join("cat-cursor.ico"));
     let _ = std::fs::remove_file(install_dir.join("LICENSE"));
+    let _ = std::fs::remove_file(install_dir.join("unins000.exe"));
+    let _ = std::fs::remove_file(install_dir.join("unins000.dat"));
 
     use windows_sys::Win32::UI::WindowsAndMessaging::SystemParametersInfoW;
     unsafe {
