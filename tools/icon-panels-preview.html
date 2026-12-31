@@ -165,6 +165,36 @@
   }
   .btn:hover { background: var(--l3-h); border-color: var(--b2); }
 
+  .cmd-pill {
+    width: 260px;
+    height: var(--h-ctrl);
+    padding: 0 12px;
+    border-radius: var(--r-ctrl);
+    background: var(--l3);
+    border: 1px solid var(--b1);
+    color: var(--t3);
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .cmd-pill:hover { background: var(--l3-h); border-color: var(--b2); color: var(--t2); }
+  .cmd-kbd {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--l1);
+    border: 1px solid var(--b1);
+    color: var(--t3);
+  }
+  .stage-bottom-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
   /* Bento Body */
   .body {
     flex: 1; padding: var(--sp-2); gap: var(--sp-2);
@@ -410,11 +440,14 @@
           <button class="pwr-btn" id="pwr-btn" title="Toggle overlay"></button>
           <strong style="font-size:13px;">Cat Cursor</strong>
         </div>
-        <div class="seg" id="act-bar"></div>
+        <!-- Search / Command Palette centered in titlebar -->
+        <button class="cmd-pill" title="Open Commands (Ctrl+K)">
+          <span style="display:inline-flex; align-items:center; gap:6px;">🔍 <span>Commands</span></span>
+          <span class="cmd-kbd">Ctrl K</span>
+        </button>
         <div style="display:flex; align-items:center; gap:8px;">
-          <button class="sq-btn ghost" title="Commands">🔍</button>
-          <button class="sq-btn ghost" title="Yarn">🧶</button>
           <button class="sq-btn ghost" title="Theme">☀</button>
+          <button class="btn" style="background:transparent; border-color:transparent; color:var(--t2);" title="Language">🌐 Auto</button>
           <div style="width:1px; height:16px; background:var(--b1);"></div>
           <button class="sq-btn ghost">—</button>
           <button class="sq-btn ghost">▢</button>
@@ -433,15 +466,20 @@
                 <div style="font-size:12px; color:var(--t3);">Drag to turn · Change anything to start your own copy.</div>
               </div>
               <div style="display:flex; gap:8px;">
-                <button class="sq-btn" id="btn-prev">‹</button>
-                <button class="sq-btn" id="btn-next">›</button>
-                <button class="sq-btn" id="btn-rand">🎲</button>
+                <button class="sq-btn" id="btn-prev" title="Previous">‹</button>
+                <button class="sq-btn" id="btn-next" title="Next">›</button>
+                <button class="sq-btn" id="btn-rand" title="Surprise me">🎲</button>
+                <button class="sq-btn" id="btn-yarn" title="Throw yarn ball" style="color:var(--acc);">🧶</button>
               </div>
             </div>
             <div class="stage-center" id="stage-cat"></div>
-            <div style="display:flex; align-items:center; justify-content:center; gap:8px; font-size:11px; color:var(--t3);">
-              <span style="width:6px; height:6px; border-radius:999px; background:var(--ok);"></span>
-              Ctrl+Alt+Shift+C · Overlay active
+            <div class="stage-bottom-group">
+              <!-- Moved Walk / Run / Sit / Sleep / Talk / Play right below the cat -->
+              <div class="seg" id="act-bar"></div>
+              <div style="display:flex; align-items:center; justify-content:center; gap:8px; font-size:11px; color:var(--t3);">
+                <span style="width:6px; height:6px; border-radius:999px; background:var(--ok);"></span>
+                Ctrl+Alt+Shift+C · Overlay active
+              </div>
             </div>
           </div>
 

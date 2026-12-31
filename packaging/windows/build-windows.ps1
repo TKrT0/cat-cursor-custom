@@ -34,8 +34,13 @@ Compress-Archive -Force -Path "$PortableDir\*" -DestinationPath "$Root\dist\CatC
 
 $Iscc = Get-Command iscc -ErrorAction SilentlyContinue
 if (-not $Iscc) {
-    $Candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-    if (Test-Path $Candidate) { $Iscc = $Candidate }
+    $Candidates = @(
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+    )
+    foreach ($Candidate in $Candidates) {
+        if (Test-Path $Candidate) { $Iscc = $Candidate; break }
+    }
 }
 
 if ($Iscc) {

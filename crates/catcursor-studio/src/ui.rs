@@ -1,4 +1,6 @@
-use crate::avatar::{make_gpui_avatar, make_gpui_avatar_gray, make_gpui_pattern_swatch};
+use crate::avatar::{
+    make_app_logo_image, make_gpui_avatar, make_gpui_avatar_gray, make_gpui_pattern_swatch,
+};
 use crate::config::{
     is_autostart_enabled, save_custom_styles, save_settings, set_autostart_enabled, AppSettings,
 };
@@ -717,6 +719,8 @@ pub struct CatStudioView {
     last_anim_tick: Instant,
     last_stage_tick: Instant,
     synced_revision: u64,
+    app_logo: Arc<RenderImage>,
+    app_logo_gray: Arc<RenderImage>,
     avatars: HashMap<String, Arc<RenderImage>>,
     avatars_gray: HashMap<String, Arc<RenderImage>>,
     species_thumbs: HashMap<u32, Arc<RenderImage>>,
@@ -768,6 +772,8 @@ impl CatStudioView {
             last_anim_tick: now,
             last_stage_tick: now,
             synced_revision: rev,
+            app_logo: make_app_logo_image(64, false),
+            app_logo_gray: make_app_logo_image(64, true),
             avatars: HashMap::new(),
             avatars_gray: HashMap::new(),
             species_thumbs: HashMap::new(),
@@ -795,26 +801,13 @@ impl CatStudioView {
         view
     }
 
-    fn rebuild_avatars(&mut self) {
-        for (_, old) in self.avatars.drain() {
-            self.pending_drop_images.push(old);
-        }
-        for (_, old) in self.avatars_gray.drain() {
-            self.pending_drop_images.push(old);
-        }
+    fn rebuild_style_thumbs(&mut self, cur: &Style) {
         for (_, old) in self.species_thumbs.drain() {
             self.pending_drop_images.push(old);
         }
         for (_, old) in self.pattern_thumbs.drain() {
             self.pending_drop_images.push(old);
         }
-        let st = self.shared.lock().unwrap();
-        for s in st.builtins.iter().chain(st.customs.iter()) {
-            self.avatars.insert(s.id.clone(), make_gpui_avatar(s, 72));
-            self.avatars_gray
-                .insert(s.id.clone(), make_gpui_avatar_gray(s, 72));
-        }
-        let cur = st.current_style();
         for an in [
             Animal::Cat,
             Animal::Fox,
@@ -845,8 +838,27 @@ impl CatStudioView {
             Pattern::Hood,
         ] {
             self.pattern_thumbs
-                .insert(pat as u32, make_gpui_pattern_swatch(&cur, pat, 96, 68));
+                .insert(pat as u32, make_gpui_pattern_swatch(cur, pat, 96, 68));
         }
+    }
+
+    fn rebuild_avatars(&mut self) {
+        for (_, old) in self.avatars.drain() {
+            self.pending_drop_images.push(old);
+        }
+        for (_, old) in self.avatars_gray.drain() {
+            self.pending_drop_images.push(old);
+        }
+        let cur = {
+            let st = self.shared.lock().unwrap();
+            for s in st.builtins.iter().chain(st.customs.iter()) {
+                self.avatars.insert(s.id.clone(), make_gpui_avatar(s, 72));
+                self.avatars_gray
+                    .insert(s.id.clone(), make_gpui_avatar_gray(s, 72));
+            }
+            st.current_style()
+        };
+        self.rebuild_style_thumbs(&cur);
     }
 
     /// Advances UI switch springs and (at <= 60 FPS focused / <= 20 FPS unfocused) renders
@@ -955,6 +967,7 @@ impl CatStudioView {
             st.current_style()
         };
         self.stage.set_style(&st_now);
+        self.rebuild_style_thumbs(&st_now);
         if let Some(cf) = self.active_color_field {
             let hex = Self::get_color_field(&st_now, cf);
             let (r, g, b) = parse_rgb(&hex);
@@ -1980,16 +1993,6 @@ impl Render for CatStudioView {
         };
 
         let t = Theme::for_style(settings.dark_mode, settings.red_look, &cur_style);
-        let brand_avatar = self
-            .avatars
-            .get(&cur_style.id)
-            .cloned()
-            .unwrap_or_else(|| make_gpui_avatar(&cur_style, 48));
-        let brand_avatar_gray = self
-            .avatars_gray
-            .get(&cur_style.id)
-            .cloned()
-            .unwrap_or_else(|| make_gpui_avatar_gray(&cur_style, 48));
 
         let active_ok = settings.enabled && kwin_loaded && !kwin_outdated;
         let status_dot_col = if !kwin_loaded {
@@ -2078,11 +2081,11 @@ impl Render for CatStudioView {
                     }))
                     .child(
                         img(if settings.enabled {
-                            brand_avatar
+                            self.app_logo.clone()
                         } else {
-                            brand_avatar_gray
+                            self.app_logo_gray.clone()
                         })
-                        .size(px(22.0))
+                        .size(px(24.0))
                         .rounded(px(4.0))
                         .flex_shrink_0(),
                     )
@@ -2133,114 +2136,22 @@ impl Render for CatStudioView {
                     .child(brand_drag)
             })
             .child(Self::render_drag_spacer(is_maximized))
-            // Centered segmented action bar (6 primary acts, 32px Edge Bar items)
-            .child(
-                div()
-                    .p(px(3.0))
-                    .rounded(px(8.0))
-                    .bg(t.bg_canvas)
-                    .border_1()
-                    .border_color(t.border_hairline)
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .flex_shrink_0()
-                    .children(
-                        [
-                            (s.act_walk.clone(), "icons/act_walk.svg", 1u32, false),
-                            (s.act_run.clone(), "icons/act_run.svg", 2, false),
-                            (s.act_sit.clone(), "icons/act_sit.svg", 3, false),
-                            (s.act_sleep.clone(), "icons/act_sleep.svg", 5, false),
-                            (s.act_talk.clone(), "icons/act_talk.svg", 14, true),
-                            (s.act_play.clone(), "icons/act_play.svg", 16, false),
-                        ]
-                        .into_iter()
-                        .map(|(lbl, ico_path, act_id, sfx)| {
-                            let active = self.active_act == act_id;
-                            div()
-                                .id(("act-chip", act_id as usize))
-                                .relative()
-                                .overflow_hidden()
-                                .h(px(32.0))
-                                .min_w(px(72.0))
-                                .px(px(12.0))
-                                .rounded(px(6.0))
-                                .bg(if active { t.bg_hover } else { rgba(0) })
-                                .border_1()
-                                .border_color(if active {
-                                    t.border_hairline
-                                } else {
-                                    rgba(0)
-                                })
-                                .hover(move |st| {
-                                    if active {
-                                        st
-                                    } else {
-                                        st.bg(t.bg_hover)
-                                    }
-                                })
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .gap(px(6.0))
-                                .cursor_pointer()
-                                .text_xs()
-                                .font_weight(if active {
-                                    FontWeight::SEMIBOLD
-                                } else {
-                                    FontWeight::MEDIUM
-                                })
-                                .text_color(if active {
-                                    t.text_primary
-                                } else {
-                                    t.text_secondary
-                                })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.active_act = act_id;
-                                    this.stage.play_act(act_id);
-                                    if sfx {
-                                        let aid = this.stage.last_animal_id;
-                                        this.shared
-                                            .lock()
-                                            .unwrap()
-                                            .sound
-                                            .play_cue(act_id as i32, aid);
-                                    }
-                                    cx.notify();
-                                }))
-                                .child(icon(
-                                    ico_path,
-                                    13.0,
-                                    if active { t.accent } else { t.text_muted },
-                                ))
-                                .child(lbl)
-                                .when(active, |d| {
-                                    d.child(
-                                        div()
-                                            .absolute()
-                                            .left(px(6.0))
-                                            .right(px(6.0))
-                                            .bottom_0()
-                                            .h(px(2.0))
-                                            .bg(t.accent),
-                                    )
-                                })
-                        }),
-                    ),
-            )
-            .child(Self::render_drag_spacer(is_maximized))
-            // Right toolbar controls (strictly 32px tall)
+            // Centered Search / Command Palette trigger pill (32px height)
             .child(
                 div()
                     .id("tb-cmd")
-                    .size(px(32.0))
+                    .h(px(32.0))
+                    .w(px(260.0))
+                    .px(px(12.0))
                     .rounded(px(6.0))
-                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_hairline))
+                    .bg(t.bg_control)
                     .border_1()
-                    .border_color(rgba(0))
+                    .border_color(t.border_hairline)
+                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_strong))
                     .flex()
                     .items_center()
-                    .justify_center()
+                    .justify_between()
+                    .gap(px(8.0))
                     .flex_shrink_0()
                     .cursor_pointer()
                     .tooltip(make_tooltip(format!("{} (Ctrl+K)", s.palette_trigger), t))
@@ -2248,27 +2159,34 @@ impl Render for CatStudioView {
                         window.focus(&this.focus_handle);
                         this.open_palette(cx);
                     }))
-                    .child(icon("icons/search.svg", 13.0, t.text_secondary)),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(icon("icons/search.svg", 13.0, t.text_muted))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(t.text_muted)
+                                    .child(s.palette_trigger.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .px(px(6.0))
+                            .py(px(2.0))
+                            .rounded(px(4.0))
+                            .bg(t.bg_chrome)
+                            .border_1()
+                            .border_color(t.border_hairline)
+                            .text_xs()
+                            .text_color(t.text_muted)
+                            .child("Ctrl K"),
+                    ),
             )
-            .child(
-                div()
-                    .id("tb-yarn")
-                    .size(px(32.0))
-                    .rounded(px(6.0))
-                    .hover(move |st| st.bg(t.bg_hover).border_color(t.border_hairline))
-                    .border_1()
-                    .border_color(rgba(0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .tooltip(make_tooltip(s.yarn_throw.clone(), t))
-                    .on_click(cx.listener(|this, _, _, _| {
-                        this.shared.lock().unwrap().kwin.toggle_yarn();
-                    }))
-                    .child(icon("icons/yarn.svg", 14.0, t.accent)),
-            )
+            .child(Self::render_drag_spacer(is_maximized))
+            // Right toolbar controls (strictly 32px tall: Theme, Lang, Window Controls)
             .child(
                 div()
                     .id("tb-theme")
@@ -2603,6 +2521,27 @@ impl Render for CatStudioView {
                                         cx.notify();
                                     }))
                                     .child(icon("icons/dice.svg", 14.0, t.accent)),
+                            )
+                            .child(
+                                div()
+                                    .id("tb-yarn")
+                                    .size(px(32.0))
+                                    .rounded(px(6.0))
+                                    .bg(t.bg_control)
+                                    .border_1()
+                                    .border_color(t.border_hairline)
+                                    .hover(move |st| {
+                                        st.bg(t.bg_hover).border_color(t.border_strong)
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .tooltip(make_tooltip(s.yarn_throw.clone(), t))
+                                    .on_click(cx.listener(|this, _, _, _| {
+                                        this.shared.lock().unwrap().kwin.toggle_yarn();
+                                    }))
+                                    .child(icon("icons/yarn.svg", 14.0, t.accent)),
                             ),
                     ),
             )
@@ -2611,7 +2550,9 @@ impl Render for CatStudioView {
                 div()
                     .id("atelier-stage")
                     .flex_1()
+                    .min_h(px(0.0))
                     .w_full()
+                    .overflow_hidden()
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2654,30 +2595,131 @@ impl Render for CatStudioView {
                     }))
                     .child(
                         img(self.stage_image.clone())
-                            .w(px(360.0))
-                            .h(px(326.0))
+                            .size_full()
+                            .max_w(px(360.0))
+                            .max_h(px(326.0))
                             .object_fit(ObjectFit::Contain),
                     ),
             )
-            // Quiet centered status footer inside stage tile
+            // Bottom group inside stage tile: segmented action controls + quiet status line
             .child(
                 div()
                     .w_full()
                     .flex()
+                    .flex_col()
                     .items_center()
-                    .justify_center()
-                    .gap(px(8.0))
+                    .gap(px(10.0))
                     .flex_shrink_0()
-                    .child(div().size(px(6.0)).rounded(px(3.0)).bg(status_dot_col))
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(if kwin_outdated {
-                                t.warning
-                            } else {
-                                t.text_muted
-                            })
-                            .child(format!("Ctrl+Alt+Shift+C · {kwin_status_label}")),
+                            .p(px(3.0))
+                            .rounded(px(8.0))
+                            .bg(t.bg_canvas)
+                            .border_1()
+                            .border_color(t.border_hairline)
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .children(
+                                [
+                                    (s.act_walk.clone(), "icons/act_walk.svg", 1u32, false),
+                                    (s.act_run.clone(), "icons/act_run.svg", 2, false),
+                                    (s.act_sit.clone(), "icons/act_sit.svg", 3, false),
+                                    (s.act_sleep.clone(), "icons/act_sleep.svg", 5, false),
+                                    (s.act_talk.clone(), "icons/act_talk.svg", 14, true),
+                                    (s.act_play.clone(), "icons/act_play.svg", 16, false),
+                                ]
+                                .into_iter()
+                                .map(|(lbl, ico_path, act_id, sfx)| {
+                                    let active = self.active_act == act_id;
+                                    div()
+                                        .id(("act-chip", act_id as usize))
+                                        .relative()
+                                        .overflow_hidden()
+                                        .h(px(32.0))
+                                        .min_w(px(64.0))
+                                        .px(px(10.0))
+                                        .rounded(px(6.0))
+                                        .bg(if active { t.bg_hover } else { rgba(0) })
+                                        .border_1()
+                                        .border_color(if active {
+                                            t.border_hairline
+                                        } else {
+                                            rgba(0)
+                                        })
+                                        .hover(move |st| {
+                                            if active {
+                                                st
+                                            } else {
+                                                st.bg(t.bg_hover)
+                                            }
+                                        })
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .gap(px(6.0))
+                                        .cursor_pointer()
+                                        .text_xs()
+                                        .font_weight(if active {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::MEDIUM
+                                        })
+                                        .text_color(if active {
+                                            t.text_primary
+                                        } else {
+                                            t.text_secondary
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.active_act = act_id;
+                                            this.stage.play_act(act_id);
+                                            if sfx {
+                                                let aid = this.stage.last_animal_id;
+                                                this.shared
+                                                    .lock()
+                                                    .unwrap()
+                                                    .sound
+                                                    .play_cue(act_id as i32, aid);
+                                            }
+                                            cx.notify();
+                                        }))
+                                        .child(icon(
+                                            ico_path,
+                                            13.0,
+                                            if active { t.accent } else { t.text_muted },
+                                        ))
+                                        .child(lbl)
+                                        .when(active, |d| {
+                                            d.child(
+                                                div()
+                                                    .absolute()
+                                                    .left(px(6.0))
+                                                    .right(px(6.0))
+                                                    .bottom_0()
+                                                    .h(px(2.0))
+                                                    .bg(t.accent),
+                                            )
+                                        })
+                                }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(8.0))
+                            .child(div().size(px(6.0)).rounded(px(3.0)).bg(status_dot_col))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(if kwin_outdated {
+                                        t.warning
+                                    } else {
+                                        t.text_muted
+                                    })
+                                    .child(format!("Ctrl+Alt+Shift+C · {kwin_status_label}")),
+                            ),
                     ),
             );
 
@@ -3231,6 +3273,7 @@ impl Render for CatStudioView {
                             .child(
                                 div()
                                     .h(px(42.0))
+                                    .flex_shrink_0()
                                     .px(px(14.0))
                                     .border_b_1()
                                     .border_color(t.border_hairline)
@@ -3270,93 +3313,103 @@ impl Render for CatStudioView {
                             .child(
                                 div()
                                     .id("cmd-results")
-                                    .flex_1()
+                                    .w_full()
+                                    .max_h(px(372.0))
+                                    .min_h(px(0.0))
                                     .overflow_y_scroll()
                                     .p(px(6.0))
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.0))
-                                    .when(entries.is_empty(), |d| {
-                                        d.child(
-                                            div()
-                                                .py(px(28.0))
-                                                .flex()
-                                                .justify_center()
-                                                .text_xs()
-                                                .text_color(t.text_muted)
-                                                .child(s.palette_empty.clone()),
-                                        )
-                                    })
-                                    .children(entries.into_iter().enumerate().map(|(idx, entry)| {
-                                        let active = idx == sel_idx;
-                                        let av = entry
-                                            .style_id
-                                            .as_ref()
-                                            .and_then(|sid| self.avatars.get(sid).cloned());
-                                        let act = entry.action;
+                                    .child(
                                         div()
-                                            .id(("cmd-row", idx))
-                                            .relative()
-                                            .overflow_hidden()
-                                            .h(px(34.0))
-                                            .px(px(10.0))
-                                            .rounded(px(6.0))
-                                            .bg(if active { t.bg_hover } else { rgba(0) })
-                                            .hover(move |st| {
-                                                if active { st } else { st.bg(t.bg_hover) }
-                                            })
                                             .flex()
-                                            .items_center()
-                                            .gap(px(10.0))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.execute_palette_action(act.clone(), cx);
-                                            }))
-                                            .when(active, |d| {
+                                            .flex_col()
+                                            .gap(px(2.0))
+                                            .when(entries.is_empty(), |d| {
                                                 d.child(
                                                     div()
-                                                        .absolute()
-                                                        .left_0()
-                                                        .top(px(6.0))
-                                                        .bottom(px(6.0))
-                                                        .w(px(3.0))
-                                                        .bg(t.accent),
+                                                        .py(px(28.0))
+                                                        .flex()
+                                                        .justify_center()
+                                                        .text_xs()
+                                                        .text_color(t.text_muted)
+                                                        .child(s.palette_empty.clone()),
                                                 )
                                             })
-                                            .when_some(av, |d, a| {
-                                                d.child(
-                                                    img(a)
-                                                        .size(px(20.0))
-                                                        .rounded(px(5.0))
-                                                        .flex_shrink_0(),
-                                                )
-                                            })
-                                            .when_some(entry.icon_path, |d, p| {
-                                                d.child(icon(
-                                                    p,
-                                                    13.0,
-                                                    if active { t.accent } else { t.text_muted },
-                                                ))
-                                            })
-                                            .child(
+                                            .children(entries.into_iter().enumerate().map(|(idx, entry)| {
+                                                let active = idx == sel_idx;
+                                                let av = entry
+                                                    .style_id
+                                                    .as_ref()
+                                                    .and_then(|sid| self.avatars.get(sid).cloned());
+                                                let act = entry.action;
                                                 div()
-                                                    .flex_1()
-                                                    .text_xs()
-                                                    .font_weight(if active {
-                                                        FontWeight::SEMIBOLD
-                                                    } else {
-                                                        FontWeight::MEDIUM
+                                                    .id(("cmd-row", idx))
+                                                    .relative()
+                                                    .h(px(34.0))
+                                                    .flex_shrink_0()
+                                                    .px(px(10.0))
+                                                    .rounded(px(6.0))
+                                                    .bg(if active { t.bg_hover } else { rgba(0) })
+                                                    .hover(move |st| {
+                                                        if active { st } else { st.bg(t.bg_hover) }
                                                     })
-                                                    .text_color(t.text_primary)
-                                                    .child(entry.title),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(t.text_muted)
-                                                    .child(entry.group),
-                                            )
-                                    })),
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(10.0))
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.execute_palette_action(act.clone(), cx);
+                                                    }))
+                                                    .when(active, |d| {
+                                                        d.child(
+                                                            div()
+                                                                .absolute()
+                                                                .left_0()
+                                                                .top(px(6.0))
+                                                                .bottom(px(6.0))
+                                                                .w(px(3.0))
+                                                                .rounded(px(2.0))
+                                                                .bg(t.accent),
+                                                        )
+                                                    })
+                                                    .when_some(av, |d, a| {
+                                                        d.child(
+                                                            img(a)
+                                                                .size(px(20.0))
+                                                                .rounded(px(5.0))
+                                                                .flex_shrink_0(),
+                                                        )
+                                                    })
+                                                    .when_some(entry.icon_path, |d, p| {
+                                                        d.child(icon(
+                                                            p,
+                                                            13.0,
+                                                            if active { t.accent } else { t.text_muted },
+                                                        ))
+                                                    })
+                                                    .child(
+                                                        div()
+                                                            .flex_1()
+                                                            .min_w(px(0.0))
+                                                            .overflow_hidden()
+                                                            .whitespace_nowrap()
+                                                            .text_xs()
+                                                            .font_weight(if active {
+                                                                FontWeight::SEMIBOLD
+                                                            } else {
+                                                                FontWeight::MEDIUM
+                                                            })
+                                                            .text_color(t.text_primary)
+                                                            .child(entry.title),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .flex_shrink_0()
+                                                            .text_xs()
+                                                            .text_color(t.text_muted)
+                                                            .child(entry.group),
+                                                    )
+                                            })),
+                                    ),
                             ),
                     ),
             )
@@ -3638,7 +3691,7 @@ impl CatStudioView {
                                 .relative()
                                 .overflow_hidden()
                                 .w_full()
-                                .h(px(66.0))
+                                .h(px(72.0))
                                 .px(px(8.0))
                                 .py(px(6.0))
                                 .rounded(px(8.0))
@@ -3869,7 +3922,7 @@ impl CatStudioView {
                                     .relative()
                                     .overflow_hidden()
                                     .w_full()
-                                    .h(px(68.0))
+                                    .h(px(72.0))
                                     .px(px(6.0))
                                     .py(px(6.0))
                                     .rounded(px(8.0))
@@ -4405,9 +4458,175 @@ impl CatStudioView {
             .flex()
             .flex_col()
             .gap(px(16.0))
+            // 1. Accessories (top)
             .when(!is_picture, |d| {
                 d.child(
                     Self::section_block(t)
+                        .child(Self::section_title(s.lbl_accessory.clone(), t))
+                        .child(div().grid().grid_cols(5).gap(px(8.0)).children(
+                            accessories.into_iter().enumerate().map(|(i, (lbl, acc))| {
+                                let active = cur.accessory == acc;
+                                let ico_path = match acc {
+                                    Accessory::None => "icons/acc_none.svg",
+                                    Accessory::Collar => "icons/acc_collar.svg",
+                                    Accessory::Bow => "icons/acc_bow.svg",
+                                    Accessory::Santa => "icons/acc_santa.svg",
+                                    Accessory::Cape => "icons/acc_cape.svg",
+                                };
+                                div()
+                                    .id(("acc", i))
+                                    .relative()
+                                    .overflow_hidden()
+                                    .w_full()
+                                    .h(px(68.0))
+                                    .px(px(6.0))
+                                    .rounded(px(8.0))
+                                    .bg(if active { t.bg_hover } else { t.bg_control })
+                                    .border_1()
+                                    .border_color(if active {
+                                        t.border_strong
+                                    } else {
+                                        t.border_hairline
+                                    })
+                                    .hover(move |st| {
+                                        if active {
+                                            st
+                                        } else {
+                                            st.bg(t.bg_hover).border_color(t.border_strong)
+                                        }
+                                    })
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .justify_center()
+                                    .gap(px(5.0))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.mutate_style(cx, |s| s.accessory = acc);
+                                    }))
+                                    .child(icon(
+                                        ico_path,
+                                        24.0,
+                                        if active { t.accent } else { t.text_secondary },
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(if active {
+                                                FontWeight::SEMIBOLD
+                                            } else {
+                                                FontWeight::MEDIUM
+                                            })
+                                            .text_color(if active {
+                                                t.text_primary
+                                            } else {
+                                                t.text_secondary
+                                            })
+                                            .whitespace_nowrap()
+                                            .child(lbl),
+                                    )
+                                    .when(active, |d| {
+                                        d.child(
+                                            div()
+                                                .absolute()
+                                                .left(px(8.0))
+                                                .right(px(8.0))
+                                                .bottom_0()
+                                                .h(px(2.0))
+                                                .bg(t.accent),
+                                        )
+                                    })
+                            }),
+                        )),
+                )
+            })
+            // 2. Super Powers
+            .child(
+                Self::section_block(t)
+                    .child(Self::section_title(s.lbl_power.clone(), t))
+                    .child(div().grid().grid_cols(4).gap(px(8.0)).children(
+                        powers.into_iter().enumerate().map(|(i, (lbl, pw))| {
+                            let active = cur.power == pw;
+                            let ico_path = match pw {
+                                Power::None => "icons/pow_none.svg",
+                                Power::Lightning => "icons/pow_lightning.svg",
+                                Power::Fire => "icons/pow_fire.svg",
+                                Power::Ice => "icons/pow_ice.svg",
+                                Power::Quake => "icons/pow_quake.svg",
+                                Power::Shadow => "icons/pow_shadow.svg",
+                                Power::Stars => "icons/pow_stars.svg",
+                            };
+                            div()
+                                .id(("pow", i))
+                                .relative()
+                                .overflow_hidden()
+                                .w_full()
+                                .h(px(68.0))
+                                .px(px(6.0))
+                                .rounded(px(8.0))
+                                .bg(if active { t.bg_hover } else { t.bg_control })
+                                .border_1()
+                                .border_color(if active {
+                                    t.border_strong
+                                } else {
+                                    t.border_hairline
+                                })
+                                .hover(move |st| {
+                                    if active {
+                                        st
+                                    } else {
+                                        st.bg(t.bg_hover).border_color(t.border_strong)
+                                    }
+                                })
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .justify_center()
+                                .gap(px(5.0))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.mutate_style(cx, |s| s.power = pw);
+                                }))
+                                .child(icon(
+                                    ico_path,
+                                    24.0,
+                                    if active { t.accent } else { t.text_secondary },
+                                ))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(if active {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::MEDIUM
+                                        })
+                                        .text_color(if active {
+                                            t.text_primary
+                                        } else {
+                                            t.text_secondary
+                                        })
+                                        .whitespace_nowrap()
+                                        .child(lbl),
+                                )
+                                .when(active, |d| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .left(px(8.0))
+                                            .right(px(8.0))
+                                            .bottom_0()
+                                            .h(px(2.0))
+                                            .bg(t.accent),
+                                    )
+                                })
+                        }),
+                    )),
+            )
+            // 3. Proportions Sliders (moved down below icon grids)
+            .when(!is_picture, |d| {
+                d.child(
+                    Self::section_block(t)
+                        .child(Self::section_title(s.tab_shape.clone(), t))
                         .child(self.render_slider(
                             "sh-chub",
                             SliderKey::Body,
@@ -4505,167 +4724,7 @@ impl CatStudioView {
                             cx,
                         )),
                 )
-                .child(
-                    Self::section_block(t)
-                        .child(Self::section_title(s.lbl_accessory.clone(), t))
-                        .child(div().grid().grid_cols(5).gap(px(8.0)).children(
-                            accessories.into_iter().enumerate().map(|(i, (lbl, acc))| {
-                                let active = cur.accessory == acc;
-                                let ico_path = match acc {
-                                    Accessory::None => "icons/acc_none.svg",
-                                    Accessory::Collar => "icons/acc_collar.svg",
-                                    Accessory::Bow => "icons/acc_bow.svg",
-                                    Accessory::Santa => "icons/acc_santa.svg",
-                                    Accessory::Cape => "icons/acc_cape.svg",
-                                };
-                                div()
-                                    .id(("acc", i))
-                                    .relative()
-                                    .overflow_hidden()
-                                    .w_full()
-                                    .h(px(64.0))
-                                    .px(px(6.0))
-                                    .rounded(px(8.0))
-                                    .bg(if active { t.bg_hover } else { t.bg_control })
-                                    .border_1()
-                                    .border_color(if active {
-                                        t.border_strong
-                                    } else {
-                                        t.border_hairline
-                                    })
-                                    .hover(move |st| {
-                                        if active {
-                                            st
-                                        } else {
-                                            st.bg(t.bg_hover).border_color(t.border_strong)
-                                        }
-                                    })
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .justify_center()
-                                    .gap(px(5.0))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.mutate_style(cx, |s| s.accessory = acc);
-                                    }))
-                                    .child(icon(
-                                        ico_path,
-                                        24.0,
-                                        if active { t.accent } else { t.text_secondary },
-                                    ))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(if active {
-                                                FontWeight::SEMIBOLD
-                                            } else {
-                                                FontWeight::MEDIUM
-                                            })
-                                            .text_color(if active {
-                                                t.text_primary
-                                            } else {
-                                                t.text_secondary
-                                            })
-                                            .whitespace_nowrap()
-                                            .child(lbl),
-                                    )
-                                    .when(active, |d| {
-                                        d.child(
-                                            div()
-                                                .absolute()
-                                                .left(px(8.0))
-                                                .right(px(8.0))
-                                                .bottom_0()
-                                                .h(px(2.0))
-                                                .bg(t.accent),
-                                        )
-                                    })
-                            }),
-                        )),
-                )
             })
-            .child(
-                Self::section_block(t)
-                    .child(Self::section_title(s.lbl_power.clone(), t))
-                    .child(div().grid().grid_cols(4).gap(px(8.0)).children(
-                        powers.into_iter().enumerate().map(|(i, (lbl, pw))| {
-                            let active = cur.power == pw;
-                            let ico_path = match pw {
-                                Power::None => "icons/pow_none.svg",
-                                Power::Lightning => "icons/pow_lightning.svg",
-                                Power::Fire => "icons/pow_fire.svg",
-                                Power::Ice => "icons/pow_ice.svg",
-                                Power::Quake => "icons/pow_quake.svg",
-                                Power::Shadow => "icons/pow_shadow.svg",
-                                Power::Stars => "icons/pow_stars.svg",
-                            };
-                            div()
-                                .id(("pow", i))
-                                .relative()
-                                .overflow_hidden()
-                                .w_full()
-                                .h(px(64.0))
-                                .px(px(6.0))
-                                .rounded(px(8.0))
-                                .bg(if active { t.bg_hover } else { t.bg_control })
-                                .border_1()
-                                .border_color(if active {
-                                    t.border_strong
-                                } else {
-                                    t.border_hairline
-                                })
-                                .hover(move |st| {
-                                    if active {
-                                        st
-                                    } else {
-                                        st.bg(t.bg_hover).border_color(t.border_strong)
-                                    }
-                                })
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .justify_center()
-                                .gap(px(5.0))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.mutate_style(cx, |s| s.power = pw);
-                                }))
-                                .child(icon(
-                                    ico_path,
-                                    24.0,
-                                    if active { t.accent } else { t.text_secondary },
-                                ))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(if active {
-                                            FontWeight::SEMIBOLD
-                                        } else {
-                                            FontWeight::MEDIUM
-                                        })
-                                        .text_color(if active {
-                                            t.text_primary
-                                        } else {
-                                            t.text_secondary
-                                        })
-                                        .whitespace_nowrap()
-                                        .child(lbl),
-                                )
-                                .when(active, |d| {
-                                    d.child(
-                                        div()
-                                            .absolute()
-                                            .left(px(8.0))
-                                            .right(px(8.0))
-                                            .bottom_0()
-                                            .h(px(2.0))
-                                            .bg(t.accent),
-                                    )
-                                })
-                        }),
-                    )),
-            )
             .child(div().h(px(12.0)))
     }
 

@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cat Cursor — Modern Tray Flyout Proposals</title>
+<style>
+  :root {
+    --bg-page: #0F0E0D;
+    --bg-flyout: #1B1917;
+    --bg-card: #22201D;
+    --bg-ctrl: #282521;
+    --bg-hover: #322E29;
+    --border: #34302B;
+    --border-strong: #47413A;
+    --text-1: #F3EFEA;
+    --text-2: #B3ABA0;
+    --text-3: #7A736A;
+    --accent: #E2A336;
+    --green: #3BB273;
+    --danger: #D95B5B;
+    --radius-flyout: 10px;
+    --radius-card: 8px;
+    --radius-ctrl: 6px;
+  }
+
+  body.light {
+    --bg-page: #E9E4DC;
+    --bg-flyout: #F7F4EF;
+    --bg-card: #EFEAE2;
+    --bg-ctrl: #E6E0D6;
+    --bg-hover: #DCD5C9;
+    --border: #D5CEC3;
+    --border-strong: #BFB7AA;
+    --text-1: #1F1C19;
+    --text-2: #57514A;
+    --text-3: #867E75;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg-page);
+    color: var(--text-1);
+    min-height: 100vh;
+    padding: 20px 28px 48px;
+    user-select: none;
+  }
+
+  /* Top toolbar */
+  .toolbar {
+    max-width: 1120px;
+    margin: 0 auto 24px;
+    padding: 10px 14px;
+    background: var(--bg-flyout);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .toolbar-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .toolbar-title span.sub {
+    font-weight: 400;
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  .toolbar-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pill-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-ctrl);
+    color: var(--text-2);
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 100ms, border-color 100ms, color 100ms;
+  }
+  .pill-btn:hover { background: var(--bg-hover); color: var(--text-1); border-color: var(--border-strong); }
+  .pill-btn.active { color: var(--text-1); border-color: var(--accent); background: var(--bg-hover); }
+  .dot-swatch { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  /* Grid of 3 proposals */
+  .grid {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  @media (max-width: 980px) {
+    .grid { grid-template-columns: 1fr; justify-items: center; }
+  }
+
+  .col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .col-head {
+    width: 100%;
+    text-align: left;
+    padding: 0 4px;
+  }
+  .col-head h2 {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-1);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .rec-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--bg-ctrl);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  .col-head p {
+    font-size: 12px;
+    color: var(--text-3);
+    margin-top: 3px;
+    line-height: 1.4;
+  }
+
+  /* Simulated taskbar anchor strip below each flyout */
+  .taskbar-sim {
+    width: 100%;
+    max-width: 316px;
+    height: 36px;
+    background: var(--bg-flyout);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    color: var(--text-3);
+    font-size: 11px;
+  }
+  .tray-icon-sim {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    background: var(--bg-hover);
+    border: 1px solid var(--border-strong);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .tray-icon-sim .status-dot {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    border: 1.5px solid var(--bg-hover);
+  }
+  .tray-icon-sim.off .status-dot { display: none; }
+  .tray-icon-sim.off svg { opacity: 0.4; filter: grayscale(1); }
+
+  /* Shared Flyout Shell */
+  .flyout {
+    background: var(--bg-flyout);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-flyout);
+    color: var(--text-1);
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Shared Switch */
+  .switch {
+    width: 34px;
+    height: 18px;
+    border-radius: 9px;
+    background: var(--bg-hover);
+    border: 1px solid var(--border-strong);
+    position: relative;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 120ms, border-color 120ms;
+  }
+  .switch.on {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .switch.on.green {
+    background: var(--green);
+    border-color: var(--green);
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #F7F4EF;
+    transition: transform 120ms;
+  }
+  .switch.on::after { transform: translateX(16px); }
+
+  /* Shared Icon */
+  .ic { width: 14px; height: 14px; flex-shrink: 0; color: var(--text-2); }
+
+  /* Shared Row */
+  .row-btn {
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: var(--radius-ctrl);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-1);
+    font-size: 12.5px;
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .row-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--border);
+  }
+  .row-btn .grow { flex: 1; }
+  .row-btn .hint { font-size: 11px; color: var(--text-3); }
+  .row-btn.danger:hover { color: var(--danger); border-color: rgba(217,91,91,0.35); }
+  .row-btn.danger:hover .ic { color: var(--danger); }
+
+  .divider { height: 1px; background: var(--border); margin: 4px 0; }
+
+  /* Segmented 3-way pointer bar */
+  .seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 3px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+  }
+  .seg-item {
+    height: 28px;
+    border-radius: 5px;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 11.5px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .seg-item:hover { color: var(--text-1); background: var(--bg-ctrl); }
+  .seg-item.active {
+    background: var(--bg-hover);
+    color: var(--text-1);
+    font-weight: 600;
+  }
+  .seg-item.active::after {
+    content: "";
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 0;
+    height: 2px;
+    background: var(--accent);
+    border-radius: 2px 2px 0 0;
+  }
+
+  /* Companion Avatar Tile */
+  .cat-tile {
+    height: 44px;
+    border-radius: var(--radius-ctrl);
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+  }
+  .cat-tile:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+  .cat-tile.active { background: var(--bg-hover); border-color: var(--border-strong); }
+  .cat-tile.active::after {
+    content: "";
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 0;
+    height: 2.5px;
+    background: var(--accent);
+    border-radius: 2px 2px 0 0;
+  }
+
+  /* Footer dual buttons */
+  .footer-grid {
+    display: flex;
+    gap: 6px;
+  }
+  .btn-flat {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: var(--radius-ctrl);
+    border: 1px solid var(--border);
+    background: var(--bg-ctrl);
+    color: var(--text-1);
+    font-size: 12px;
+    font-weight: 500;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .btn-flat:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+  .btn-flat.grow { flex: 1; }
+  .btn-flat.danger { color: var(--text-2); }
+  .btn-flat.danger:hover { color: var(--danger); border-color: rgba(217,91,91,0.45); }
+
+  /* Proposal 1: Bento Flyout */
+  .p1 { width: 284px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .p1-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+  }
+  .p1-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    background: var(--bg-ctrl);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .p1-avatar .dot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--green);
+    border: 2px solid var(--bg-card);
+  }
+  .p1-avatar.off .dot { background: var(--text-3); }
+  .p1-avatar.off svg { opacity: 0.45; filter: grayscale(1); }
+  .p1-meta { flex: 1; min-width: 0; }
+  .p1-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .p1-sub { font-size: 11px; color: var(--text-3); margin-top: 1px; }
+  .p1-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: var(--text-3);
+    padding: 0 2px;
+    margin-bottom: 5px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .p1-cats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .p1-actions { display: flex; flex-direction: column; gap: 2px; }
+
+  /* Proposal 2: Compact Command Card */
+  .p2 { width: 268px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .p2-power {
+    height: 44px;
+    padding: 0 10px;
+    border-radius: 7px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+  }
+  .p2-power:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+  .p2-status-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(59, 178, 115, 0.14);
+    color: var(--green);
+    border: 1px solid rgba(59, 178, 115, 0.35);
+  }
+  .p2-status-pill.off {
+    background: var(--bg-ctrl);
+    color: var(--text-3);
+    border-color: var(--border);
+  }
+  .p2-inline-row {
+    height: 36px;
+    padding: 0 8px 0 10px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+  }
+  .p2-inline-row .grow { flex: 1; }
+  .mini-arrow {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg-ctrl);
+    color: var(--text-2);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+  }
+  .mini-arrow:hover { background: var(--bg-hover); color: var(--text-1); }
+  .p2-ptr-pills {
+    display: inline-flex;
+    gap: 3px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    padding: 2px;
+    border-radius: 6px;
+  }
+  .p2-ptr-pill {
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 4px;
+    border: none;
+    background: transparent;
+    color: var(--text-3);
+    font-size: 11px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .p2-ptr-pill.active {
+    background: var(--bg-hover);
+    color: var(--text-1);
+    font-weight: 600;
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+
+  /* Proposal 3: Two-Tile Utility Dock */
+  .p3 { width: 300px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .p3-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .p3-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .p3-power-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-ctrl);
+    color: var(--text-1);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .p3-power-btn:hover { background: var(--bg-hover); }
+  .p3-power-btn .gdot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .p3-power-btn.off .gdot { background: var(--text-3); }
+  .p3-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .p3-cat {
+    height: 52px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-flyout);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    cursor: pointer;
+    position: relative;
+  }
+  .p3-cat:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+  .p3-cat.active { background: var(--bg-hover); border-color: var(--border-strong); }
+  .p3-cat.active::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: 2.5px;
+    background: var(--accent);
+    border-radius: 2px 2px 0 0;
+  }
+  .p3-cat span { font-size: 10px; color: var(--text-2); }
+  .p3-split-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .p3-tile-btn {
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-flyout);
+    color: var(--text-1);
+    font-size: 12px;
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+  .p3-tile-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+  .p3-tile-btn .left { display: flex; align-items: center; gap: 7px; }
+
+  /* px spec badges */
+  .spec { display: none; font-size: 10px; font-family: Consolas, monospace; color: var(--accent); background: var(--bg-ctrl); border: 1px solid var(--border); padding: 1px 5px; border-radius: 4px; }
+  body.show-specs .spec { display: inline-block; }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="toolbar-title">
+    <span>Cat Cursor — Modern Tray Flyout Proposals</span>
+    <span class="sub">Flat Warm Charcoal · Dynamic Cat Accent · Zero Gradients</span>
+  </div>
+  <div class="toolbar-controls">
+    <button class="pill-btn active" onclick="selectCat(0)" id="cat-pill-0"><span class="dot-swatch" style="background:#E2A336"></span>Midnight</button>
+    <button class="pill-btn" onclick="selectCat(1)" id="cat-pill-1"><span class="dot-swatch" style="background:#E6833A"></span>Marmalade</button>
+    <button class="pill-btn" onclick="selectCat(2)" id="cat-pill-2"><span class="dot-swatch" style="background:#4BB87A"></span>Tuxedo</button>
+    <button class="pill-btn" onclick="selectCat(3)" id="cat-pill-3"><span class="dot-swatch" style="background:#9A78F0"></span>Voltpaw</button>
+    <button class="pill-btn" onclick="togglePower()" id="btn-power">Overlay: ON</button>
+    <button class="pill-btn" onclick="toggleTheme()" id="btn-theme">Theme: Dark</button>
+    <button class="pill-btn" onclick="document.body.classList.toggle('show-specs'); this.classList.toggle('active')">px Specs</button>
+  </div>
+</div>
+
+<div class="grid">
+
+  <!-- ====================================================== -->
+  <!-- PROPOSAL 1: BENTO FLYOUT (RECOMMENDED)                 -->
+  <!-- ====================================================== -->
+  <div class="col">
+    <div class="col-head">
+      <h2>1 · Bento Flyout <span class="rec-badge">Recommended</span></h2>
+      <p>Direct sibling of Bento Studio. 1-click companion strip, inline 3-way pointer bar, and clean footer actions. Zero nested submenus.</p>
+    </div>
+
+    <div class="flyout p1">
+      <div class="p1-head">
+        <div class="p1-avatar" id="p1-avatar">
+          <div class="dot"></div>
+        </div>
+        <div class="p1-meta">
+          <div class="p1-name" id="p1-name">My Midnight</div>
+          <div class="p1-sub">Ctrl+Alt+Shift+C <span class="spec">284px</span></div>
+        </div>
+        <div class="switch on green" id="p1-power-sw" onclick="togglePower()"></div>
+      </div>
+
+      <div>
+        <div class="p1-label">
+          <span>Quick switch</span>
+          <span class="spec">44×44 · 5 slots</span>
+        </div>
+        <div class="p1-cats" id="p1-cats"></div>
+      </div>
+
+      <div>
+        <div class="p1-label">
+          <span>Pointer arrow</span>
+          <span class="spec">h: 34px</span>
+        </div>
+        <div class="seg" id="p1-seg"></div>
+      </div>
+
+      <div class="p1-actions">
+        <button class="row-btn" onclick="flashYarn(this)">
+          <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M3.5 5.5c3 1 6 1 9 0M3.5 10.5c3-1 6-1 9 0M6 2.4c1 3 1 8.2 0 11.2"/></svg>
+          <span class="grow">Throw a ball of yarn</span>
+          <span class="hint">Play</span>
+        </button>
+        <button class="row-btn" onclick="toggleSound()">
+          <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6h2.5L9 3v10L5.5 10H3z"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5"/></svg>
+          <span class="grow">Sound effects</span>
+          <div class="switch on" id="p1-sound-sw"></div>
+        </button>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="footer-grid">
+        <button class="btn-flat grow" onclick="toggleStudio()">
+          <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2"/><path d="M2.2 6h11.6"/></svg>
+          <span class="studio-lbl">Open Studio</span>
+        </button>
+        <button class="btn-flat danger" title="Quit Cat Cursor">
+          <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2.5v5"/><path d="M4.6 4.4a5 5 0 1 0 6.8 0"/></svg>
+          <span>Quit</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="taskbar-sim">
+      <span>18:48</span>
+      <div class="tray-icon-sim" id="tray-sim-1"></div>
+    </div>
+  </div>
+
+  <!-- ====================================================== -->
+  <!-- PROPOSAL 2: COMPACT COMMAND CARD                       -->
+  <!-- ====================================================== -->
+  <div class="col">
+    <div class="col-head">
+      <h2>2 · Compact Command Card</h2>
+      <p>Minimal vertical footprint. Replaces submenus with inline ‹ › companion cycling and compact pointer pills inside a classic menu width.</p>
+    </div>
+
+    <div class="flyout p2">
+      <div class="p2-power" onclick="togglePower()">
+        <div class="p1-avatar" id="p2-avatar" style="width:28px;height:28px;">
+          <div class="dot" style="width:8px;height:8px;"></div>
+        </div>
+        <div class="p1-meta">
+          <div class="p1-name" id="p2-name" style="font-size:12.5px;">My Midnight</div>
+          <div class="p1-sub">Ctrl+Alt+Shift+C <span class="spec">268px</span></div>
+        </div>
+        <span class="p2-status-pill" id="p2-pill">ON</span>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="p2-inline-row">
+        <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.5"/><circle cx="6" cy="7.5" r="0.8" fill="currentColor"/><circle cx="10" cy="7.5" r="0.8" fill="currentColor"/></svg>
+        <span class="grow">Style</span>
+        <button class="mini-arrow" onclick="cycleCat(-1)">‹</button>
+        <span id="p2-cat-short" style="font-size:11.5px;color:var(--text-2);min-width:62px;text-align:center;">Midnight</span>
+        <button class="mini-arrow" onclick="cycleCat(1)">›</button>
+      </div>
+
+      <div class="p2-inline-row">
+        <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 2.5l8.5 5.2-3.7 1.1-1.6 3.7z"/></svg>
+        <span class="grow">Arrow</span>
+        <div class="p2-ptr-pills" id="p2-ptr"></div>
+      </div>
+
+      <button class="row-btn" onclick="flashYarn(this)">
+        <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M3.5 5.5c3 1 6 1 9 0M3.5 10.5c3-1 6-1 9 0"/></svg>
+        <span class="grow">Throw a ball of yarn</span>
+      </button>
+
+      <button class="row-btn" onclick="toggleSound()">
+        <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6h2.5L9 3v10L5.5 10H3z"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5"/></svg>
+        <span class="grow">Sound effects</span>
+        <div class="switch on" id="p2-sound-sw"></div>
+      </button>
+
+      <div class="divider"></div>
+
+      <button class="row-btn" onclick="toggleStudio()">
+        <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2"/><path d="M2.2 6h11.6"/></svg>
+        <span class="grow studio-lbl">Open Studio</span>
+      </button>
+      <button class="row-btn danger">
+        <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2.5v5"/><path d="M4.6 4.4a5 5 0 1 0 6.8 0"/></svg>
+        <span class="grow">Quit Cat Cursor</span>
+      </button>
+    </div>
+
+    <div class="taskbar-sim">
+      <span>18:48</span>
+      <div class="tray-icon-sim" id="tray-sim-2"></div>
+    </div>
+  </div>
+
+  <!-- ====================================================== -->
+  <!-- PROPOSAL 3: TWO-TILE UTILITY DOCK                      -->
+  <!-- ====================================================== -->
+  <div class="col">
+    <div class="col-head">
+      <h2>3 · Two-Tile Utility Dock</h2>
+      <p>Windows 11 Quick Settings feel. Groups Companion + 4 labeled avatar tiles in the top card and Pointer/Yarn/Sound toggles below.</p>
+    </div>
+
+    <div class="flyout p3">
+      <div class="p3-card">
+        <div class="p3-top">
+          <div class="p1-avatar" id="p3-avatar">
+            <div class="dot"></div>
+          </div>
+          <div class="p1-meta">
+            <div class="p1-name" id="p3-name">My Midnight</div>
+            <div class="p1-sub">Active companion <span class="spec">300px</span></div>
+          </div>
+          <button class="p3-power-btn" id="p3-power-btn" onclick="togglePower()">
+            <span class="gdot"></span>
+            <span id="p3-power-lbl">On</span>
+          </button>
+        </div>
+
+        <div class="p3-quick-grid" id="p3-cats"></div>
+      </div>
+
+      <div class="p3-card">
+        <div class="seg" id="p3-seg"></div>
+        <div class="p3-split-actions">
+          <button class="p3-tile-btn" onclick="flashYarn(this)">
+            <span class="left">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M3.5 5.5c3 1 6 1 9 0M3.5 10.5c3-1 6-1 9 0"/></svg>
+              <span>Yarn ball</span>
+            </span>
+          </button>
+          <button class="p3-tile-btn" onclick="toggleSound()">
+            <span class="left">
+              <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6h2.5L9 3v10L5.5 10H3z"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5"/></svg>
+              <span>Sound</span>
+            </span>
+            <div class="switch on" id="p3-sound-sw"></div>
+          </button>
+        </div>
+      </div>
+
+      <div class="footer-grid">
+        <button class="btn-flat grow" onclick="toggleStudio()">
+          <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2"/><path d="M2.2 6h11.6"/></svg>
+          <span class="studio-lbl">Open Studio</span>
+        </button>
+        <button class="btn-flat danger">
+          <svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2.5v5"/><path d="M4.6 4.4a5 5 0 1 0 6.8 0"/></svg>
+          <span>Quit</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="taskbar-sim">
+      <span>18:48</span>
+      <div class="tray-icon-sim" id="tray-sim-3"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const CATS = [
+  { name: "My Midnight", short: "Midnight", accent: "#E2A336", fur: "#181716", ear: "#D99AA5", eye: "#F2C14E" },
+  { name: "Marmalade",   short: "Marmalade", accent: "#E6833A", fur: "#D97530", ear: "#F2B68E", eye: "#5CC980" },
+  { name: "Tuxedo",      short: "Tuxedo",   accent: "#4BB87A", fur: "#222426", ear: "#E0A8B0", eye: "#6EE09B", tux: true },
+  { name: "Voltpaw",     short: "Voltpaw",  accent: "#9A78F0", fur: "#3B3166", ear: "#B69DF5", eye: "#FFE26A" },
+  { name: "Fox",         short: "Fox",      accent: "#E06A3E", fur: "#C95A2E", ear: "#F5DEC8", eye: "#F7D279" }
+];
+
+const PTR_MODES = ["Smart", "Hide", "Keep"];
+
+let state = {
+  catIdx: 0,
+  on: true,
+  sound: true,
+  ptr: 0,
+  studioOpen: true,
+  light: false
+};
+
+function catSvg(c, size = 22) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none">
+    <path d="M6 12L8 4l6 5h4l6-5 2 8c1.5 2 2 4.5 2 7 0 6-5.2 9.5-12 9.5S4 25 4 19c0-2.5.5-5 2-7z" fill="${c.fur}" stroke="#F3EFEA" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M8.8 7.6L11.5 10 8.2 11z" fill="${c.ear}"/>
+    <path d="M23.2 7.6L20.5 10 23.8 11z" fill="${c.ear}"/>
+    ${c.tux ? `<path d="M10 22c2-3 10-3 12 0 0 4-3 5.5-6 5.5s-6-1.5-6-5.5z" fill="#F3EFEA"/>` : ""}
+    <circle cx="12" cy="17.5" r="2.2" fill="${c.eye}"/>
+    <circle cx="20" cy="17.5" r="2.2" fill="${c.eye}"/>
+    <circle cx="12" cy="17.5" r="1" fill="#111"/>
+    <circle cx="20" cy="17.5" r="1" fill="#111"/>
+  </svg>`;
+}
+
+function render() {
+  const c = CATS[state.catIdx];
+  document.documentElement.style.setProperty("--accent", c.accent);
+  document.body.classList.toggle("light", state.light);
+
+  // Toolbar pills
+  for (let i = 0; i < 4; i++) {
+    document.getElementById("cat-pill-" + i).classList.toggle("active", state.catIdx === i);
+  }
+  document.getElementById("btn-power").textContent = "Overlay: " + (state.on ? "ON" : "OFF");
+  document.getElementById("btn-theme").textContent = "Theme: " + (state.light ? "Light" : "Dark");
+
+  // Avatars + names
+  ["p1", "p2", "p3"].forEach((p, idx) => {
+    const av = document.getElementById(p + "-avatar");
+    av.classList.toggle("off", !state.on);
+    av.innerHTML = catSvg(c, p === "p2" ? 20 : 24) + `<div class="dot"${p === "p2" ? ' style="width:8px;height:8px;"' : ''}></div>`;
+    document.getElementById(p + "-name").textContent = c.name;
+
+    const sim = document.getElementById("tray-sim-" + (idx + 1));
+    sim.classList.toggle("off", !state.on);
+    sim.innerHTML = catSvg(c, 16) + `<span class="status-dot"></span>`;
+  });
+
+  // Power switches
+  document.getElementById("p1-power-sw").classList.toggle("on", state.on);
+  const p2pill = document.getElementById("p2-pill");
+  p2pill.textContent = state.on ? "ON" : "OFF";
+  p2pill.classList.toggle("off", !state.on);
+  const p3btn = document.getElementById("p3-power-btn");
+  p3btn.classList.toggle("off", !state.on);
+  document.getElementById("p3-power-lbl").textContent = state.on ? "On" : "Off";
+
+  // P1 5-cat strip
+  document.getElementById("p1-cats").innerHTML = CATS.map((cat, i) => `
+    <button class="cat-tile ${i === state.catIdx ? "active" : ""}" title="${cat.name}" onclick="selectCat(${i})">
+      ${catSvg(cat, 24)}
+    </button>
+  `).join("");
+
+  // P2 short name
+  document.getElementById("p2-cat-short").textContent = c.short;
+
+  // P3 4-cat labeled grid
+  document.getElementById("p3-cats").innerHTML = CATS.slice(0, 4).map((cat, i) => `
+    <button class="p3-cat ${i === state.catIdx ? "active" : ""}" onclick="selectCat(${i})">
+      ${catSvg(cat, 22)}
+      <span>${cat.short}</span>
+    </button>
+  `).join("");
+
+  // Pointer segments
+  const segHtml = PTR_MODES.map((m, i) => `
+    <button class="seg-item ${i === state.ptr ? "active" : ""}" onclick="setPtr(${i})">${m}</button>
+  `).join("");
+  document.getElementById("p1-seg").innerHTML = segHtml;
+  document.getElementById("p3-seg").innerHTML = segHtml;
+
+  document.getElementById("p2-ptr").innerHTML = PTR_MODES.map((m, i) => `
+    <button class="p2-ptr-pill ${i === state.ptr ? "active" : ""}" onclick="setPtr(${i})">${m}</button>
+  `).join("");
+
+  // Sound switches
+  ["p1-sound-sw", "p2-sound-sw", "p3-sound-sw"].forEach(id => {
+    document.getElementById(id).classList.toggle("on", state.sound);
+  });
+
+  // Studio button label
+  document.querySelectorAll(".studio-lbl").forEach(el => {
+    el.textContent = state.studioOpen ? "Close Studio" : "Open Studio";
+  });
+}
+
+function selectCat(i) { state.catIdx = i; render(); }
+function cycleCat(d) { state.catIdx = (state.catIdx + d + CATS.length) % CATS.length; render(); }
+function togglePower() { state.on = !state.on; render(); }
+function toggleSound() { state.sound = !state.sound; render(); }
+function setPtr(i) { state.ptr = i; render(); }
+function toggleStudio() { state.studioOpen = !state.studioOpen; render(); }
+function toggleTheme() { state.light = !state.light; render(); }
+function flashYarn(btn) {
+  const prev = btn.style.borderColor;
+  btn.style.borderColor = "var(--accent)";
+  setTimeout(() => btn.style.borderColor = prev, 350);
+}
+
+render();
+</script>
+</body>
+</html>

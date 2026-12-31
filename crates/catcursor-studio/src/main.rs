@@ -54,6 +54,9 @@ fn open_studio_window(shared: Arc<Mutex<SharedAppState>>, cx: &mut App) {
     let _ = cx.open_window(options, move |window, cx| {
         cx.new(|cx| CatStudioView::new(shared.clone(), window, cx))
     });
+
+    #[cfg(target_os = "windows")]
+    platform::apply_window_icon();
 }
 
 fn main() {

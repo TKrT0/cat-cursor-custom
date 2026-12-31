@@ -21,8 +21,8 @@ pub use linux::{
 
 #[cfg(target_os = "windows")]
 pub use windows::{
-    drain_thread_quit_messages, handle_single_instance, init_dpi_awareness, PlatformBridge,
-    PlatformEvent, TrayCommand, TrayController, TraySnapshot,
+    apply_window_icon, drain_thread_quit_messages, handle_single_instance, init_dpi_awareness,
+    PlatformBridge, PlatformEvent, TrayCommand, TrayController, TraySnapshot,
 };
 
 #[cfg(target_os = "macos")]

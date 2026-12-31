@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/catcursor-core",
     "crates/catcursor-studio",
+    "crates/catcursor-installer",
 ]
 
 [profile.release]

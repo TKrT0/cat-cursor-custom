@@ -313,6 +313,52 @@ pub fn make_gpui_avatar(style: &Style, size: usize) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(smallvec![Frame::new(img)]))
 }
 
+/// Straight RGBA8 companion avatar for native tray flyouts (optionally grayscale/dimmed when OFF).
+#[cfg(target_os = "windows")]
+pub fn make_avatar_rgba(style: &Style, size: usize, dimmed: bool) -> Vec<u8> {
+    let mut px = render_avatar_rgba(style, size, dimmed, None);
+    if dimmed {
+        for c in px.chunks_exact_mut(4) {
+            let luma = ((c[0] as u32 * 77 + c[1] as u32 * 150 + c[2] as u32 * 29) >> 8) as u8;
+            c[0] = luma;
+            c[1] = luma;
+            c[2] = luma;
+            c[3] = ((c[3] as u16 * 150) / 255) as u8;
+        }
+    }
+    px
+}
+
+/// Load the main Cat Cursor app logo PNG (`packaging/windows/cat-cursor-logo.png`)
+/// as a crisp BGRA8 GPUI RenderImage (optionally desaturated + dimmed for OFF state).
+pub fn make_app_logo_image(size: usize, gray: bool) -> Arc<RenderImage> {
+    const LOGO_PNG: &[u8] = include_bytes!("../../../packaging/windows/cat-cursor-logo.png");
+    let decoded = image::load_from_memory(LOGO_PNG)
+        .map(|im| {
+            im.resize_exact(
+                size as u32,
+                size as u32,
+                image::imageops::FilterType::Lanczos3,
+            )
+            .to_rgba8()
+        })
+        .unwrap_or_else(|_| RgbaImage::new(size as u32, size as u32));
+    let mut raw = decoded.into_raw();
+    for px in raw.chunks_exact_mut(4) {
+        if gray {
+            let luma = ((px[0] as u32 * 77 + px[1] as u32 * 150 + px[2] as u32 * 29) >> 8) as u8;
+            px[0] = luma;
+            px[1] = luma;
+            px[2] = luma;
+            px[3] = ((px[3] as u16 * 135) / 255) as u8;
+        }
+        px.swap(0, 2); // RGBA -> BGRA for GPUI RenderImage
+    }
+    let img = RgbaImage::from_raw(size as u32, size as u32, raw)
+        .unwrap_or_else(|| RgbaImage::new(size as u32, size as u32));
+    Arc::new(RenderImage::new(smallvec![Frame::new(img)]))
+}
+
 /// Convert grayscale dimmed RGBA8 to GPUI's BGRA8 RenderImage (for OFF state icon).
 pub fn make_gpui_avatar_gray(style: &Style, size: usize) -> Arc<RenderImage> {
     let mut px = render_avatar_rgba(style, size, true, None);

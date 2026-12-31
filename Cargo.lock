@@ -759,6 +759,17 @@ name = "catcursor-core"
 version = "0.1.0"
 
 [[package]]
+name = "catcursor-installer"
+version = "1.0.0"
+dependencies = [
+ "dirs 6.0.0",
+ "gpui",
+ "image",
+ "smallvec",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "catcursor-studio"
 version = "1.0.0"
 dependencies = [
