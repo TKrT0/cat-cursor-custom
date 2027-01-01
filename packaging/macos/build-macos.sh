@@ -128,15 +128,15 @@ tell application "Finder"
     set current view of w to icon view
     set toolbar visible of w to false
     set statusbar visible of w to false
-    set the bounds of w to {200, 140, 880, 540}
+    set the bounds of w to {200, 140, 880, 570}
     set opts to the icon view options of w
     set arrangement of opts to not arranged
     set icon size of opts to 96
     set text size of opts to 10
     set background color of opts to {0, 0, 0}
     set background picture of opts to bgFile
-    set position of item "Cat Cursor.app" of w to {185, 148}
-    set position of item "Applications" of w to {495, 148}
+    set position of item "Cat Cursor.app" of w to {185, 132}
+    set position of item "Applications" of w to {495, 132}
     close w
     open
     delay 0.8

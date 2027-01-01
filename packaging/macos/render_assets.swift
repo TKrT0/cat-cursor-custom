@@ -75,19 +75,19 @@ func drawDMGBackground(scale: CGFloat) -> NSBitmapImageRep {
             )
         }
 
-        // Flip to top-left origin for simple minimalist arrow between icons (y = 148)
+        // Flip to top-left origin for simple minimalist arrow between icons (y = 132)
         cg.translateBy(x: 0, y: logH)
         cg.scaleBy(x: 1, y: -1)
 
-        // Simple clean soft-white thin chevron arrow centered at (340, 148)
+        // Simple clean soft-white thin chevron arrow centered at (340, 132)
         cg.saveGState()
         cg.setStrokeColor(NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.90).cgColor)
         cg.setLineWidth(2.8)
         cg.setLineCap(.round)
         cg.setLineJoin(.round)
-        cg.move(to: CGPoint(x: 332, y: 134))
-        cg.addLine(to: CGPoint(x: 348, y: 148))
-        cg.addLine(to: CGPoint(x: 332, y: 162))
+        cg.move(to: CGPoint(x: 332, y: 118))
+        cg.addLine(to: CGPoint(x: 348, y: 132))
+        cg.addLine(to: CGPoint(x: 332, y: 146))
         cg.strokePath()
         cg.restoreGState()
 
@@ -111,21 +111,21 @@ func drawDMGBackground(scale: CGFloat) -> NSBitmapImageRep {
         drawWhiteAt(
             "Cat Cursor",
             centerX: 185,
-            topY: 74,
+            topY: 58,
             font: NSFont.systemFont(ofSize: 14, weight: .semibold),
             alpha: 1.0
         )
         drawWhiteAt(
             "Applications",
             centerX: 495,
-            topY: 74,
+            topY: 58,
             font: NSFont.systemFont(ofSize: 14, weight: .semibold),
             alpha: 1.0
         )
         drawWhiteAt(
             "Drag to Applications",
             centerX: logW / 2,
-            topY: 170,
+            topY: 154,
             font: NSFont.systemFont(ofSize: 12, weight: .medium),
             alpha: 0.85
         )
