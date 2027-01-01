@@ -314,7 +314,7 @@ pub fn make_gpui_avatar(style: &Style, size: usize) -> Arc<RenderImage> {
 }
 
 /// Straight RGBA8 companion avatar for native tray flyouts (optionally grayscale/dimmed when OFF).
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub fn make_avatar_rgba(style: &Style, size: usize, dimmed: bool) -> Vec<u8> {
     let mut px = render_avatar_rgba(style, size, dimmed, None);
     if dimmed {

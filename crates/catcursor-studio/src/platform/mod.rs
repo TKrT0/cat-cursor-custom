@@ -170,6 +170,8 @@ pub trait DesktopBackend: Send + Sync {
     fn trigger_meow(&self, loudness: f64);
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod fx_raster;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "macos")]

@@ -608,10 +608,178 @@ fn volume_watcher_loop(_cb: Arc<dyn Fn(f64) + Send + Sync>) {
     // Win32 keyboard hook in win_backend.rs to trigger companion voice cues.
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-fn audio_worker_loop(_mix: Arc<(Mutex<MixState>, Condvar)>) {
-    // CoreAudio / AVAudioEngine backend placeholder for macOS.
+#[cfg(target_os = "macos")]
+fn audio_worker_loop(mix: Arc<(Mutex<MixState>, Condvar)>) {
+    use std::ffi::c_void;
+    use std::ptr;
+
+    const BUF_FRAMES: usize = 512;
+    const NUM_BUFS: usize = 3;
+    const BUF_BYTES: u32 = (BUF_FRAMES * 2) as u32;
+
+    #[repr(C)]
+    struct AudioStreamBasicDescription {
+        m_sample_rate: f64,
+        m_format_id: u32,
+        m_format_flags: u32,
+        m_bytes_per_packet: u32,
+        m_frames_per_packet: u32,
+        m_bytes_per_frame: u32,
+        m_channels_per_frame: u32,
+        m_bits_per_channel: u32,
+        m_reserved: u32,
+    }
+
+    #[repr(C)]
+    struct AudioQueueBuffer {
+        m_audio_data_bytes_capacity: u32,
+        m_audio_data: *mut c_void,
+        m_audio_data_byte_size: u32,
+        m_user_data: *mut c_void,
+        m_packet_description_capacity: u32,
+        m_packet_descriptions: *mut c_void,
+        m_packet_description_count: u32,
+    }
+
+    type AudioQueueRef = *mut c_void;
+    type AudioQueueBufferRef = *mut AudioQueueBuffer;
+    type AudioQueueOutputCallback =
+        extern "C" fn(*mut c_void, AudioQueueRef, AudioQueueBufferRef);
+
+    #[link(name = "AudioToolbox", kind = "framework")]
+    unsafe extern "C" {
+        fn AudioQueueNewOutput(
+            in_format: *const AudioStreamBasicDescription,
+            in_callback_proc: AudioQueueOutputCallback,
+            in_user_data: *mut c_void,
+            in_callback_run_loop: *mut c_void,
+            in_callback_run_loop_mode: *mut c_void,
+            in_flags: u32,
+            out_aq: *mut AudioQueueRef,
+        ) -> i32;
+        fn AudioQueueAllocateBuffer(
+            in_aq: AudioQueueRef,
+            in_buffer_byte_size: u32,
+            out_buffer: *mut AudioQueueBufferRef,
+        ) -> i32;
+        fn AudioQueueEnqueueBuffer(
+            in_aq: AudioQueueRef,
+            in_buffer: AudioQueueBufferRef,
+            in_num_packet_descs: u32,
+            in_packet_descs: *const c_void,
+        ) -> i32;
+        fn AudioQueueStart(in_aq: AudioQueueRef, in_start_time: *const c_void) -> i32;
+        fn AudioQueueStop(in_aq: AudioQueueRef, in_immediate: u8) -> i32;
+        fn AudioQueueDispose(in_aq: AudioQueueRef, in_immediate: u8) -> i32;
+    }
+
+    struct AqCtx {
+        mix: Arc<(Mutex<MixState>, Condvar)>,
+    }
+
+    extern "C" fn fill_callback(
+        user_data: *mut c_void,
+        aq: AudioQueueRef,
+        buf: AudioQueueBufferRef,
+    ) {
+        if user_data.is_null() || buf.is_null() {
+            return;
+        }
+        unsafe {
+            let ctx = &*(user_data as *const AqCtx);
+            let mut accum = [0.0f32; BUF_FRAMES];
+            let mut stopping = false;
+            if let Ok(mut st) = ctx.mix.0.lock() {
+                stopping = st.stopping;
+                st.voices.retain_mut(|v| {
+                    let avail = BUF_FRAMES.min(v.pcm.len().saturating_sub(v.pos));
+                    for i in 0..avail {
+                        accum[i] += (v.pcm[v.pos + i] as f32) * v.gain;
+                    }
+                    v.pos += avail;
+                    v.pos < v.pcm.len()
+                });
+            }
+            if stopping {
+                return;
+            }
+            let out = std::slice::from_raw_parts_mut((*buf).m_audio_data as *mut i16, BUF_FRAMES);
+            for i in 0..BUF_FRAMES {
+                out[i] = accum[i].round().clamp(-32768.0, 32767.0) as i16;
+            }
+            (*buf).m_audio_data_byte_size = BUF_BYTES;
+            let _ = AudioQueueEnqueueBuffer(aq, buf, 0, ptr::null());
+        }
+    }
+
+    // 'lpcm' = 0x6C70636D, SignedInteger (1<<2) | Packed (1<<3) = 12
+    let fmt = AudioStreamBasicDescription {
+        m_sample_rate: MIX_RATE as f64,
+        m_format_id: 0x6C70_636D,
+        m_format_flags: 12,
+        m_bytes_per_packet: 2,
+        m_frames_per_packet: 1,
+        m_bytes_per_frame: 2,
+        m_channels_per_frame: 1,
+        m_bits_per_channel: 16,
+        m_reserved: 0,
+    };
+
+    let ctx = Box::new(AqCtx { mix: mix.clone() });
+    let ctx_ptr = Box::into_raw(ctx);
+
+    unsafe {
+        let mut aq: AudioQueueRef = ptr::null_mut();
+        if AudioQueueNewOutput(
+            &fmt,
+            fill_callback,
+            ctx_ptr as *mut c_void,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            0,
+            &mut aq,
+        ) != 0
+            || aq.is_null()
+        {
+            drop(Box::from_raw(ctx_ptr));
+            return;
+        }
+
+        let mut bufs: [AudioQueueBufferRef; NUM_BUFS] = [ptr::null_mut(); NUM_BUFS];
+        for slot in &mut bufs {
+            if AudioQueueAllocateBuffer(aq, BUF_BYTES, slot) != 0 || slot.is_null() {
+                let _ = AudioQueueDispose(aq, 1);
+                drop(Box::from_raw(ctx_ptr));
+                return;
+            }
+            ptr::write_bytes((*(*slot)).m_audio_data as *mut u8, 0, BUF_BYTES as usize);
+            (*(*slot)).m_audio_data_byte_size = BUF_BYTES;
+            let _ = AudioQueueEnqueueBuffer(aq, *slot, 0, ptr::null());
+        }
+
+        let _ = AudioQueueStart(aq, ptr::null());
+
+        let (lock, cv) = &*mix;
+        if let Ok(mut st) = lock.lock() {
+            while !st.stopping {
+                st = match cv.wait(st) {
+                    Ok(g) => g,
+                    Err(_) => break,
+                };
+            }
+        }
+
+        let _ = AudioQueueStop(aq, 1);
+        let _ = AudioQueueDispose(aq, 1);
+        drop(Box::from_raw(ctx_ptr));
+    }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(target_os = "macos")]
+fn volume_watcher_loop(_cb: Arc<dyn Fn(f64) + Send + Sync>) {}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+fn audio_worker_loop(_mix: Arc<(Mutex<MixState>, Condvar)>) {}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 fn volume_watcher_loop(_cb: Arc<dyn Fn(f64) + Send + Sync>) {}

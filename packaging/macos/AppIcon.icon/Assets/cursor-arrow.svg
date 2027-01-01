@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <g transform="translate(512 520) scale(7.2) translate(-64 -64)">
+    <!-- Crisp pointer arrow accent in bottom-right -->
+    <path d="M 86 78 L 86 108 L 93.8 100.6 L 99.8 112 L 105.0 109.2 L 99.0 97.8 L 109.2 96.8 Z"
+          fill="#FFFFFF" stroke="#141418" stroke-width="3.2" stroke-linejoin="round"/>
+  </g>
+</svg>

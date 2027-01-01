@@ -31,18 +31,13 @@ pub fn window_options(cx: &mut App) -> WindowOptions {
 
 pub fn after_open_window() {}
 
-pub fn register_window_closed_handler(cx: &mut App) {
-    cx.on_window_closed(|cx| {
-        if cx.windows().is_empty() {
-            cx.quit();
-        }
-    })
-    .detach();
+pub fn register_window_closed_handler(_cx: &mut App) {
+    // Handled inside main.rs on macOS so closing Studio hides to the Menu Bar
+    // without terminating the persistent AppKit runloop.
 }
 
-pub fn close_window<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
+pub fn close_window<V: 'static>(window: &mut Window, _cx: &mut Context<V>) {
     window.remove_window();
-    cx.quit();
 }
 
 pub fn after_run_cleanup() {}
@@ -62,7 +57,7 @@ pub fn spawn_window_signal_pump(rx: Receiver<WindowSignal>, cx: &mut App) {
                 WindowSignal::Quit => quit = true,
             }
         }
-        if quit || close {
+        if quit {
             let _ = cx.update(|app| {
                 for win in app.windows() {
                     let _ = win.update(app, |_, window, _| {
@@ -73,8 +68,19 @@ pub fn spawn_window_signal_pump(rx: Receiver<WindowSignal>, cx: &mut App) {
             });
             break;
         }
+        if close {
+            let _ = cx.update(|app| {
+                for win in app.windows() {
+                    let _ = win.update(app, |_, window, _| {
+                        window.remove_window();
+                    });
+                }
+            });
+            break;
+        }
         if focus {
             let _ = cx.update(|app| {
+                crate::platform::macos::set_activation_policy(true);
                 if let Some(win) = app.windows().first().copied() {
                     let _ = win.update(app, |_, window, _| {
                         window.activate_window();
@@ -127,12 +133,22 @@ pub fn render_window_controls(
     div()
 }
 
-pub fn backend_connected_label(lang: &Lang, _debug_state: &str) -> String {
-    lang.ui(
-        "macOS Studio",
-        "macOS Studio",
-        "macOS Studio",
-        "macOS Studio",
-        "macOS Studio",
-    )
+pub fn backend_connected_label(lang: &Lang, debug_state: &str) -> String {
+    if debug_state == "macos-metal" {
+        lang.ui(
+            "macOS Metal Overlay",
+            "macOS Metal Overlay",
+            "macOS Metal Overlay",
+            "macOS Metal オーバーレイ",
+            "macOS Metal 叠加层",
+        )
+    } else {
+        lang.ui(
+            "macOS Studio",
+            "macOS Studio",
+            "macOS Studio",
+            "macOS Studio",
+            "macOS Studio",
+        )
+    }
 }

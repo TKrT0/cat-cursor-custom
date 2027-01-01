@@ -274,9 +274,104 @@ fn main() {
             .ok();
     }
 
-    // Daemon + On-Demand GPUI Studio loop:
+    // On macOS, AppKit's NSApplication runloop must run ONCE for the lifetime of the process.
+    // Closing Studio hides cleanly to the Menu Bar (Accessory policy) instead of quitting.
+    #[cfg(target_os = "macos")]
+    {
+        let shared_run = shared.clone();
+        let active_win_tx_run = active_win_tx.clone();
+        let should_quit_run = should_quit.clone();
+        Application::new()
+            .with_assets(StudioAssets)
+            .run(move |cx: &mut App| {
+                {
+                    let shared_close = shared_run.clone();
+                    let active_close = active_win_tx_run.clone();
+                    cx.on_window_closed(move |cx| {
+                        if cx.windows().is_empty() {
+                            if let Ok(mut g) = active_close.lock() {
+                                *g = None;
+                            }
+                            if let Ok(mut st) = shared_close.lock() {
+                                st.window_open = false;
+                                st.save();
+                                st.sync_tray();
+                            }
+                            platform::macos::set_activation_policy(false);
+                        }
+                    })
+                    .detach();
+                }
+
+                if !background_mode {
+                    platform::macos::set_activation_policy(true);
+                    let (win_tx, win_rx) = mpsc::channel::<WindowSignal>();
+                    if let Ok(mut g) = active_win_tx_run.lock() {
+                        *g = Some(win_tx);
+                    }
+                    if let Ok(mut st) = shared_run.lock() {
+                        st.window_open = true;
+                        st.sync_tray();
+                    }
+                    open_studio_window(shared_run.clone(), cx);
+                    spawn_window_signal_pump(win_rx, cx);
+                } else {
+                    platform::macos::set_activation_policy(false);
+                }
+
+                let shared_loop = shared_run.clone();
+                let active_loop = active_win_tx_run.clone();
+                let quit_loop = should_quit_run.clone();
+                cx.spawn(async move |cx| loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(50))
+                        .await;
+                    let mut open_req = false;
+                    let mut quit_req = false;
+                    while let Ok(ev) = main_rx.try_recv() {
+                        match ev {
+                            MainLoopEvent::OpenWindow => open_req = true,
+                            MainLoopEvent::Quit => quit_req = true,
+                        }
+                    }
+                    if quit_req || quit_loop.load(Ordering::SeqCst) {
+                        let _ = cx.update(|app| {
+                            platform::macos::remove_status_item();
+                            app.quit();
+                        });
+                        break;
+                    }
+                    if open_req {
+                        let _ = cx.update(|app| {
+                            platform::macos::set_activation_policy(true);
+                            if let Some(win) = app.windows().first().copied() {
+                                let _ = win.update(app, |_, window, _| {
+                                    window.activate_window();
+                                });
+                            } else {
+                                let (win_tx, win_rx) = mpsc::channel::<WindowSignal>();
+                                if let Ok(mut g) = active_loop.lock() {
+                                    *g = Some(win_tx);
+                                }
+                                if let Ok(mut st) = shared_loop.lock() {
+                                    st.window_open = true;
+                                    st.sync_tray();
+                                }
+                                open_studio_window(shared_loop.clone(), app);
+                                spawn_window_signal_pump(win_rx, app);
+                            }
+                        });
+                    }
+                })
+                .detach();
+            });
+    }
+
+    // Daemon + On-Demand GPUI Studio loop (Linux & Windows):
     // Closing the GPUI Studio window returns cleanly from Application::run() and drops all
-    // GPU/window memory while keeping the KDE System Tray, KWin effect, hotkey, and audio alive!
+    // GPU/window memory while keeping the System Tray, overlay, hotkey, and audio alive!
+    #[cfg(not(target_os = "macos"))]
+    {
     let mut open_now = !background_mode;
     loop {
         if should_quit.load(Ordering::SeqCst) {
@@ -327,11 +422,12 @@ fn main() {
             }
         }
 
-        // Wait silently in KDE System Tray until the user clicks the tray icon or quits
+        // Wait silently in System Tray until the user clicks the tray icon or quits
         match main_rx.recv() {
             Ok(MainLoopEvent::OpenWindow) => open_now = true,
             Ok(MainLoopEvent::Quit) | Err(_) => break,
         }
+    }
     }
 
     // Final cleanup on explicit quit

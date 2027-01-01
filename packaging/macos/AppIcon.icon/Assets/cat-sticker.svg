@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <g transform="translate(512 520) scale(7.2) translate(-64 -64)">
+    <!-- Cat head silhouette with crisp white sticker rim -->
+    <path d="M 33 56 L 26 26 Q 25 21 31 24 L 51 39 Q 64 36 77 39 L 97 24 Q 103 21 102 26 L 95 56 C 101 66 101 82 91 92 C 81 101 47 101 37 92 C 27 82 27 66 33 56 Z"
+          fill="#141418" stroke="#FAFAF7" stroke-width="5.8" stroke-linejoin="round"/>
+    <!-- Inner ears -->
+    <path d="M 35 48 L 32 31 L 46 42 Z" fill="#D48897"/>
+    <path d="M 93 48 L 96 31 L 82 42 Z" fill="#D48897"/>
+  </g>
+</svg>

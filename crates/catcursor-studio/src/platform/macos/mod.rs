@@ -1,85 +1,131 @@
-//! macOS desktop backend & menu bar tray scaffold (AppKit / Metal / CGEventTap).
+#![allow(unexpected_cfgs)]
+//! macOS desktop backend & menu bar tray (AppKit / Metal / CoreGraphics / AudioToolbox).
 //!
-//! Implements the shared [`DesktopBackend`] contract from [`crate::platform`] so macOS support
-//! stays compile-time synchronized with Linux and Windows as new features are added.
+//! Implements the shared [`DesktopBackend`] contract from [`crate::platform`] with:
+//! - Persistent `NSStatusItem` Menu Bar tray (`tray.rs`)
+//! - Transparent click-through `NSPanel` + `CAMetalLayer` desktop overlay (`overlay.rs`)
+//! - Unix domain socket single-instance guard
 
-use crate::platform::{DesktopBackend, PlatformEvent, TrayCommand, TraySnapshot};
+use crate::platform::PlatformEvent;
+use std::ffi::c_void;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
+use std::time::Duration;
 
-pub struct TrayController;
+pub mod overlay;
+pub mod tray;
 
-impl TrayController {
-    pub fn spawn(_initial: TraySnapshot, _tx: Sender<TrayCommand>) -> Self {
-        Self
+pub use overlay::PlatformBridge;
+pub use tray::{remove_status_item, TrayController};
+
+#[link(name = "System")]
+unsafe extern "C" {
+    static _dispatch_main_q: c_void;
+    fn dispatch_async_f(
+        queue: *const c_void,
+        context: *mut c_void,
+        work: extern "C" fn(*mut c_void),
+    );
+}
+
+/// Schedules a closure to run asynchronously on the macOS AppKit main queue.
+pub fn dispatch_main_async<F: FnOnce() + Send + 'static>(f: F) {
+    extern "C" fn trampoline<F: FnOnce() + Send + 'static>(ctx: *mut c_void) {
+        let closure = unsafe { Box::from_raw(ctx as *mut F) };
+        closure();
     }
+    let ctx = Box::into_raw(Box::new(f)) as *mut c_void;
+    unsafe {
+        dispatch_async_f(&_dispatch_main_q, ctx, trampoline::<F>);
+    }
+}
 
-    pub fn update(&self, _snap: TraySnapshot) {}
+/// Switches macOS `NSApp` between `Regular` (Dock icon + Studio window) and `Accessory`
+/// (Menu Bar companion only, no Dock icon). Must be called on the main thread.
+pub fn set_activation_policy(regular: bool) {
+    use objc::runtime::Object;
+    use objc::{class, msg_send, sel, sel_impl};
+    unsafe {
+        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        // NSApplicationActivationPolicyRegular = 0, NSApplicationActivationPolicyAccessory = 1
+        let policy: isize = if regular { 0 } else { 1 };
+        let _: bool = msg_send![app, setActivationPolicy: policy];
+        if regular {
+            let _: () = msg_send![app, activateIgnoringOtherApps: true];
+        }
+    }
+}
 
-    pub fn notify_update(&self, _title: &str, _body: &str) {}
+fn instance_sock_path() -> PathBuf {
+    let dir = dirs::data_local_dir()
+        .or_else(dirs::config_dir)
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join("cat-cursor");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join("instance.sock")
 }
 
 pub fn handle_single_instance(
-    _background: bool,
-    _replace: bool,
-    _events_tx: Sender<PlatformEvent>,
+    background: bool,
+    replace: bool,
+    events_tx: Sender<PlatformEvent>,
 ) -> bool {
+    let sock_path = instance_sock_path();
+    if let Ok(mut stream) = UnixStream::connect(&sock_path) {
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+        if replace {
+            let _ = stream.write_all(b"QUIT\n");
+            let _ = stream.flush();
+            drop(stream);
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(100));
+                if UnixStream::connect(&sock_path).is_err() {
+                    break;
+                }
+            }
+        } else {
+            if !background {
+                let _ = stream.write_all(b"ACTIVATE\n");
+                let _ = stream.flush();
+            }
+            return true;
+        }
+    }
+
+    let _ = std::fs::remove_file(&sock_path);
+    let Ok(listener) = UnixListener::bind(&sock_path) else {
+        return false;
+    };
+
+    std::thread::Builder::new()
+        .name("cat-mac-ipc".into())
+        .spawn(move || {
+            for conn in listener.incoming() {
+                let Ok(stream) = conn else { continue };
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_ok() {
+                    match line.trim() {
+                        "ACTIVATE" => {
+                            let _ = events_tx.send(PlatformEvent::ActivateWindow);
+                        }
+                        "QUIT" => {
+                            let _ = events_tx.send(PlatformEvent::QuitApp);
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(&sock_path);
+        })
+        .ok();
+
     false
-}
-
-pub struct PlatformBridge;
-
-impl PlatformBridge {
-    pub fn new(_events_tx: Sender<PlatformEvent>) -> Arc<Self> {
-        Arc::new(Self)
-    }
-
-    pub fn is_effect_loaded(&self) -> bool {
-        false
-    }
-
-    pub fn debug_state(&self) -> String {
-        "macos-stub".to_string()
-    }
-
-    pub fn load_effect(&self) -> bool {
-        false
-    }
-
-    pub fn unload_effect(&self) {}
-    pub fn set_enabled(&self, _enabled: bool) {}
-    pub fn set_style_json(&self, _json: &str) {}
-    pub fn set_says_text(&self, _says: &str) {}
-    pub fn set_size(&self, _percent: f64) {}
-    pub fn set_opacity(&self, _opacity: f64) {}
-    pub fn set_hide_pointer_mode(&self, _mode: i32) {}
-    pub fn set_show_dot(&self, _show: bool) {}
-    pub fn set_hide_typing(&self, _hide: bool) {}
-    pub fn set_allow_sleep(&self, _allow: bool) {}
-    pub fn set_window_reactions(&self, _enabled: bool) {}
-    pub fn set_toy(&self, _toy_id: u32) {}
-    pub fn set_look_red(&self, _red: bool) {}
-    pub fn toggle_yarn(&self) {}
-    pub fn trigger_meow(&self, _loudness: f64) {}
-}
-
-impl DesktopBackend for PlatformBridge {
-    fn is_effect_loaded(&self) -> bool { Self::is_effect_loaded(self) }
-    fn debug_state(&self) -> String { Self::debug_state(self) }
-    fn load_effect(&self) -> bool { Self::load_effect(self) }
-    fn unload_effect(&self) { Self::unload_effect(self) }
-    fn set_enabled(&self, enabled: bool) { Self::set_enabled(self, enabled) }
-    fn set_style_json(&self, json: &str) { Self::set_style_json(self, json) }
-    fn set_says_text(&self, says: &str) { Self::set_says_text(self, says) }
-    fn set_size(&self, percent: f64) { Self::set_size(self, percent) }
-    fn set_opacity(&self, opacity: f64) { Self::set_opacity(self, opacity) }
-    fn set_hide_pointer_mode(&self, mode: i32) { Self::set_hide_pointer_mode(self, mode) }
-    fn set_show_dot(&self, show: bool) { Self::set_show_dot(self, show) }
-    fn set_hide_typing(&self, hide: bool) { Self::set_hide_typing(self, hide) }
-    fn set_allow_sleep(&self, allow: bool) { Self::set_allow_sleep(self, allow) }
-    fn set_window_reactions(&self, enabled: bool) { Self::set_window_reactions(self, enabled) }
-    fn set_toy(&self, toy_id: u32) { Self::set_toy(self, toy_id) }
-    fn set_look_red(&self, red: bool) { Self::set_look_red(self, red) }
-    fn toggle_yarn(&self) { Self::toggle_yarn(self) }
-    fn trigger_meow(&self, loudness: f64) { Self::trigger_meow(self, loudness) }
 }

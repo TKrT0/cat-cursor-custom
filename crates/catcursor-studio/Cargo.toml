@@ -46,6 +46,14 @@ naga = { version = "25.0.1", features = ["wgsl-in", "glsl-out", "msl-out", "hlsl
 
 [target.'cfg(target_os = "macos")'.dependencies]
 rfd = { version = "0.18" }
+block2 = "0.6"
+metal = "0.29"
+objc = "0.2"
+cocoa = "0.26"
+core-graphics = "0.24"
+core-foundation = "0.10"
+tiny-skia = "0.11"
+cosmic-text = "0.14.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 rfd = { version = "0.18" }

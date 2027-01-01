@@ -1,16 +1,16 @@
 use crate::avatar::make_gpui_avatar;
 use catcursor_core::engine::{CatConfig, CatEngine, CatMouseInput};
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use catcursor_core::rig::{CANVAS_H, CANVAS_W};
 use catcursor_core::style::{Animal, Style};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use glow::HasContext;
 use gpui::RenderImage;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use image::{Frame, RgbaImage};
 #[cfg(target_os = "linux")]
 use khronos_egl as egl;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 use smallvec::smallvec;
 #[cfg(target_os = "windows")]
 use std::ffi::CString;
@@ -762,10 +762,195 @@ impl Drop for GlState {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(target_os = "macos")]
+struct GlState {
+    queue: metal::CommandQueue,
+    pipeline: metal::RenderPipelineState,
+    vert_buf: metal::Buffer,
+    color_tex: metal::Texture,
+    readback: Vec<u8>,
+}
+
+#[cfg(target_os = "macos")]
+impl GlState {
+    fn init() -> Option<Self> {
+        use metal::*;
+        let device = Device::system_default()?;
+        let queue = device.new_command_queue();
+
+        let src = include_str!("../../../shaders/metal/catcursor.metal");
+        let opts = CompileOptions::new();
+        let lib = match device.new_library_with_source(src, &opts) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("stage metal compile error: {e}");
+                return None;
+            }
+        };
+        let vs = lib.get_function("cat_vs", None).ok()?;
+        let fs = lib.get_function("cat_fs", None).ok()?;
+
+        let desc = RenderPipelineDescriptor::new();
+        desc.set_vertex_function(Some(&vs));
+        desc.set_fragment_function(Some(&fs));
+        let att = desc.color_attachments().object_at(0)?;
+        att.set_pixel_format(MTLPixelFormat::RGBA8Unorm);
+        att.set_blending_enabled(true);
+        att.set_rgb_blend_operation(MTLBlendOperation::Add);
+        att.set_alpha_blend_operation(MTLBlendOperation::Add);
+        att.set_source_rgb_blend_factor(MTLBlendFactor::One);
+        att.set_destination_rgb_blend_factor(MTLBlendFactor::OneMinusSourceAlpha);
+        att.set_source_alpha_blend_factor(MTLBlendFactor::One);
+        att.set_destination_alpha_blend_factor(MTLBlendFactor::OneMinusSourceAlpha);
+        let pipeline = device.new_render_pipeline_state(&desc).ok()?;
+
+        let fw = STAGE_W as f32;
+        let fh = STAGE_H as f32;
+        let verts: [f32; 24] = [
+            0.0, 0.0, 0.0, 0.0,
+            fw,  0.0, fw,  0.0,
+            fw,  fh,  fw,  fh,
+            0.0, 0.0, 0.0, 0.0,
+            fw,  fh,  fw,  fh,
+            0.0, fh,  0.0, fh,
+        ];
+        let vert_buf = device.new_buffer_with_data(
+            verts.as_ptr() as *const _,
+            std::mem::size_of_val(&verts) as u64,
+            MTLResourceOptions::StorageModeManaged,
+        );
+
+        let tex_desc = TextureDescriptor::new();
+        tex_desc.set_texture_type(MTLTextureType::D2);
+        tex_desc.set_pixel_format(MTLPixelFormat::RGBA8Unorm);
+        tex_desc.set_width(STAGE_W as u64);
+        tex_desc.set_height(STAGE_H as u64);
+        tex_desc.set_storage_mode(MTLStorageMode::Managed);
+        tex_desc.set_usage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+        let color_tex = device.new_texture(&tex_desc);
+
+        Some(Self {
+            queue,
+            pipeline,
+            vert_buf,
+            color_tex,
+            readback: vec![0u8; (STAGE_W * STAGE_H * 4) as usize],
+        })
+    }
+
+    fn render_engine(
+        &mut self,
+        engine: &CatEngine,
+        bounds: [f32; 4],
+        prim_count: u32,
+    ) -> Option<Arc<RenderImage>> {
+        use metal::*;
+        let prims = engine.prims();
+        let count = (prim_count as usize).min(prims.len());
+        if count == 0 {
+            return None;
+        }
+
+        let mut u = *engine.uniforms();
+        let scale_px = (STAGE_W as f32 / CANVAS_W).min(STAGE_H as f32 / CANVAS_H);
+        u.view[0] = scale_px;
+        u.view[1] = STAGE_H as f32;
+
+        #[repr(C)]
+        struct FrameParams {
+            mvp: [f32; 16],
+            bounds: [f32; 4],
+            alpha: f32,
+            _pad: [f32; 3],
+        }
+        let fw = STAGE_W as f32;
+        let fh = STAGE_H as f32;
+        let frame_params = FrameParams {
+            mvp: [
+                2.0 / fw,  0.0,       0.0, 0.0,
+                0.0,      -2.0 / fh,  0.0, 0.0,
+                0.0,       0.0,       1.0, 0.0,
+               -1.0,       1.0,       0.0, 1.0,
+            ],
+            bounds,
+            alpha: 1.0,
+            _pad: [0.0; 3],
+        };
+
+        let rp = RenderPassDescriptor::new();
+        let ca = rp.color_attachments().object_at(0)?;
+        ca.set_texture(Some(&self.color_tex));
+        ca.set_load_action(MTLLoadAction::Clear);
+        ca.set_store_action(MTLStoreAction::Store);
+        ca.set_clear_color(MTLClearColor::new(0.0, 0.0, 0.0, 0.0));
+
+        let cmd = self.queue.new_command_buffer();
+        let enc = cmd.new_render_command_encoder(rp);
+        enc.set_render_pipeline_state(&self.pipeline);
+        enc.set_vertex_buffer(0, Some(&self.vert_buf), 0);
+        enc.set_vertex_bytes(
+            1,
+            std::mem::size_of::<FrameParams>() as u64,
+            &frame_params as *const FrameParams as *const _,
+        );
+        enc.set_fragment_bytes(
+            1,
+            std::mem::size_of::<FrameParams>() as u64,
+            &frame_params as *const FrameParams as *const _,
+        );
+        enc.set_fragment_bytes(
+            2,
+            std::mem::size_of::<catcursor_core::rig::Uniforms>() as u64,
+            &u as *const _ as *const _,
+        );
+        enc.set_fragment_bytes(
+            3,
+            (count * std::mem::size_of::<catcursor_core::rig::Prim>()) as u64,
+            prims.as_ptr() as *const _,
+        );
+        enc.draw_primitives(MTLPrimitiveType::Triangle, 0, 6);
+        enc.end_encoding();
+
+        let blit = cmd.new_blit_command_encoder();
+        blit.synchronize_resource(&self.color_tex);
+        blit.end_encoding();
+        cmd.commit();
+        cmd.wait_until_completed();
+
+        self.color_tex.get_bytes(
+            self.readback.as_mut_ptr() as *mut _,
+            (STAGE_W * 4) as u64,
+            MTLRegion::new_2d(0, 0, STAGE_W as u64, STAGE_H as u64),
+            0,
+        );
+
+        let mut bgra = vec![0u8; self.readback.len()];
+        for (src, dst) in self.readback.chunks_exact(4).zip(bgra.chunks_exact_mut(4)) {
+            let a = src[3];
+            if a == 0 {
+                // already zeroed
+            } else if a == 255 {
+                dst[0] = src[2];
+                dst[1] = src[1];
+                dst[2] = src[0];
+                dst[3] = 255;
+            } else {
+                let af = 255.0 / (a as f32);
+                dst[0] = ((src[2] as f32) * af).min(255.0) as u8;
+                dst[1] = ((src[1] as f32) * af).min(255.0) as u8;
+                dst[2] = ((src[0] as f32) * af).min(255.0) as u8;
+                dst[3] = a;
+            }
+        }
+        let img = RgbaImage::from_raw(STAGE_W as u32, STAGE_H as u32, bgra)?;
+        Some(Arc::new(RenderImage::new(smallvec![Frame::new(img)])))
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 struct GlState;
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 impl GlState {
     fn init() -> Option<Self> {
         None
